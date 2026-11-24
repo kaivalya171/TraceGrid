@@ -3,6 +3,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.py" },
     { "source": "/tracegrid", "destination": "/tracegrid.html" },
     { "source": "/sso", "destination": "/index.html" }
   ]

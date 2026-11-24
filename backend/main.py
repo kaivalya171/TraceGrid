@@ -1,15 +1,25 @@
-"""FastAPI backend with SQLite and AI Mule Forensics for TraceGrid."""
+"""FastAPI backend with SQLite, Rule-Based Forensics and AI Intelligence for TraceGrid."""
 from contextlib import asynccontextmanager
 from pathlib import Path
+import json
 import sqlite3
-from typing import List, Dict, Any
-from fastapi import FastAPI, Body
+from typing import List, Dict, Any, Optional
+from fastapi import FastAPI, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.mule_detector import MuleDetector
 from backend.trail_tracer import MoneyTrailTracer
 from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm, generate_ai_trail_narrative
+from backend.cross_case import (
+    get_cases_payload,
+    get_case_detail_payload,
+    get_cross_case_links_payload,
+    get_syndicates_payload
+)
+from backend.dns_ct_history import get_dns_history, get_ct_logs, generate_bsa_63_certificate
+from backend.legal_requests import list_templates, generate_legal_draft
 
+ROOT = Path(__file__).resolve().parent.parent
 DB = Path(__file__).with_name("tracegrid.sqlite3")
 
 @asynccontextmanager
@@ -18,11 +28,12 @@ async def lifespan(app: FastAPI):
         db.execute("CREATE TABLE IF NOT EXISTS transactions (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
     yield
 
-app = FastAPI(title="R4C TraceGrid AI Forensics API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="R4C TraceGrid AI Forensics API", version="1.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:4173", "http://127.0.0.1:4173", "http://localhost:5174"],
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
     allow_headers=["*"]
 )
 
@@ -30,9 +41,11 @@ app.add_middleware(
 def health():
     return {
         "status": "ok",
-        "app": "R4C TraceGrid",
+        "app": "R4C TraceGrid Forensics Serverless API",
+        "version": "1.2.0",
         "ai_enabled": True,
-        "mule_rules_version": "5-Rule Explainable Engine v1.0"
+        "mule_rules_version": "5-Rule Explainable Engine v1.0",
+        "jurisdiction": "Bharatiya Nagarik Suraksha Sanhita (BNSS) 2023 / BSA 2023"
     }
 
 @app.get("/api/transactions")
@@ -65,6 +78,56 @@ def ai_parse_text(payload: Dict[str, Any] = Body(...)):
     text = payload.get("text", "")
     name = payload.get("name", "extracted_statement.txt")
     return parse_statement_with_llm(text, name)
+
+@app.get("/api/cases")
+def get_cases():
+    """Returns registry of investigated fraud cases."""
+    return get_cases_payload()
+
+@app.get("/api/cases/{case_id}")
+def get_case(case_id: str):
+    """Returns forensic detail for a specific case."""
+    return get_case_detail_payload(case_id)
+
+@app.get("/api/cross-case/links")
+def get_cross_case_links(case_id: Optional[str] = Query(None)):
+    """Cross-case entity matching matrix linking syndicates."""
+    return get_cross_case_links_payload(case_id=case_id)
+
+@app.get("/api/cross-case/syndicates")
+def get_cross_case_syndicates():
+    """Identifies multi-case syndicate fraud rings."""
+    return get_syndicates_payload()
+
+@app.get("/api/intel/dns-history")
+def dns_history(domain: str = Query("sunrise-invest.in")):
+    """Historical DNS resolution tracking Fast-Flux migrations."""
+    return get_dns_history(domain)
+
+@app.get("/api/intel/ct-logs")
+def ct_logs(domain: str = Query("sunrise-invest.in")):
+    """Certificate Transparency logs with SAN subdomains and SHA3-256 integrity."""
+    return get_ct_logs(domain)
+
+@app.post("/api/legal/bsa-certificate")
+def bsa_certificate(payload: Dict[str, Any] = Body(...)):
+    """Section 63 BSA 2023 Certificate with NIST FIPS 202 SHA3-256 seal."""
+    case_id = payload.get("case_id", "TG-CASE")
+    officer = payload.get("officer_name", "IO Rajesh Sharma")
+    evidence = payload.get("evidence_payload", "")
+    return generate_bsa_63_certificate(case_id, officer, evidence)
+
+@app.get("/api/legal/templates")
+def legal_templates():
+    """Lists available BNSS 2023 / IT Act statutory notice templates."""
+    return {"templates": list_templates()}
+
+@app.post("/api/legal/generate")
+def legal_generate(payload: Dict[str, Any] = Body(...)):
+    """Generates formal statutory requisition notices."""
+    template_type = payload.get("template_type", "bank_freeze")
+    entity_data = payload.get("entity_data", {})
+    return generate_legal_draft(template_type, entity_data)
 
 @app.get("/api/cases/{case_id}/trail")
 def get_case_trail(
