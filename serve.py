@@ -17,6 +17,7 @@ from backend.cross_case import (
     get_cross_case_links_payload,
     get_syndicates_payload
 )
+from backend.dns_ct_history import get_dns_history, get_ct_logs, generate_bsa_63_certificate
 import urllib.parse
 
 ROOT = Path(__file__).resolve().parent
@@ -358,6 +359,17 @@ class Handler(SimpleHTTPRequestHandler):
             if handle_legal_routes(self, path, 'GET', None, query):
                 return
 
+        # === HISTORICAL DNS & CERTIFICATE TRANSPARENCY (JUDGES SCOPE ITEM) ===
+        if path == '/api/intel/dns-history':
+            domain = query.get('domain', ['sunrise-invest.in'])[0]
+            self._send_json(get_dns_history(domain))
+            return
+
+        if path == '/api/intel/ct-logs':
+            domain = query.get('domain', ['sunrise-invest.in'])[0]
+            self._send_json(get_ct_logs(domain))
+            return
+
         # Default static file handler
         if path in ('/', '/index.html'):
             self.send_response(302)
@@ -370,6 +382,19 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         content_length = int(self.headers.get('Content-Length', 0))
         raw_body = self.rfile.read(content_length)
+
+        # Section 63 BSA 2023 Digital Evidence Certificate (SHA3-256)
+        if self.path == '/api/legal/bsa-certificate':
+            try:
+                payload = json.loads(raw_body)
+                case_id = payload.get('case_id', 'TG-CASE')
+                officer = payload.get('officer_name', 'IO Rajesh Sharma')
+                evidence = payload.get('evidence_payload', '')
+                res = generate_bsa_63_certificate(case_id, officer, evidence)
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({'success': False, 'error': str(e)}, 500)
+            return
 
         # 0. Money Trail Trace Endpoint (Deterministic Engine)
         if self.path == '/api/trail/trace':

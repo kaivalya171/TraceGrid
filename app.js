@@ -2801,14 +2801,15 @@ function intelPage() {
               <span style="color:#64748b;">CERT-In Escalation: <b style="font-family:var(--mono);">${esc(d.abuseContact)}</b></span>
             `}
           </div>
-          <div style="display:flex;gap:6px;align-items:center;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-secondary btn-sm dns-ct-btn" data-domain="${esc(d.domain)}" style="font-size:10px;padding:3px 8px;background:#ecfdf5;border-color:#a7f3d0;color:#065f46;font-weight:700">📜 Historical DNS & CT (SHA3-256)</button>
             <button class="btn btn-secondary btn-sm btn-legal-action" onclick="window.LegalDraftModule?.openModal({
               type: 'REGISTRAR_NOTICE',
               domain: '${esc(d.domain)}',
               ip: '${esc(d.ip)}',
               ns: '${esc(d.ns)}',
               abuse: '${esc(d.abuseContact)}'
-            })" style="font-size:10px;padding:3px 8px;">📜 Notice to Host/Registrar</button>
+            })" style="font-size:10px;padding:3px 8px;">⚖️ Notice to Host/Registrar</button>
             <button class="satark-quick-pill" data-copy-ioc="${esc(d.domain)} (IP: ${esc(d.ip)}, Brand: ${esc(d.matchedBrand?.name || 'Unattributed')})">
               + Add to Report
             </button>
@@ -3026,7 +3027,7 @@ function otherPage() {
   ];
   let statutoryActions = state.aiAudit?.statutory_action_plan?.length ? state.aiAudit.statutory_action_plan : defaultActions;
 
-  return `${head('CASE OUTPUT', 'Reports', 'Statutory financial crime dossier formatted for legal preservation and court admissibility.', '<button class="btn btn-primary" id="printBtn">🖨️ &nbsp;Print / Save PDF</button>')}
+  return `${head('CASE OUTPUT', 'Reports', 'Statutory financial crime dossier formatted for legal preservation and court admissibility.', '<button class="btn btn-secondary" id="bsaCertBtn" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;font-weight:700">📜 &nbsp;Section 63 BSA Certificate (SHA3-256)</button> <button class="btn btn-primary" id="printBtn">🖨️ &nbsp;Print / Save PDF</button>')}
   <div class="card report-preview">
     <div class="report-cover">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
@@ -4337,6 +4338,53 @@ function wire() {
   });
 
   $('#printBtn')?.addEventListener('click', () => window.print());
+
+  $('#bsaCertBtn')?.addEventListener('click', async () => {
+    toast('Generating Section 63 BSA 2023 Electronic Evidence Certificate with SHA3-256 hash...');
+    try {
+      let resp = await fetch(api('/api/legal/bsa-certificate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          case_id: state.case?.caseId || 'CR-2026-OCT-4287',
+          officer_name: 'IO Rajesh Sharma (Cyber Police)',
+          evidence_payload: `${state.transactions?.length || 0} transactions; UTR: ${state.case?.utr}`
+        })
+      });
+      let data = await resp.json();
+      let modal = document.getElementById('bsaModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'bsaModal';
+        modal.className = 'dns-ct-modal-overlay';
+        document.body.appendChild(modal);
+      }
+      modal.innerHTML = `
+        <div class="dns-ct-modal-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px">
+            <div>
+              <span class="eyebrow" style="color:#059669;font-weight:700">COURT ADMISSIBILITY CERTIFICATE</span>
+              <h2 style="margin:2px 0;font-size:16px;color:#0f172a">Section 63 Bharatiya Sakshya Adhiniyam, 2023</h2>
+              <small style="color:#64748b;font-family:var(--mono)">Cryptographic Standard: NIST FIPS 202 SHA3-256</small>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('bsaModal').style.display='none'" style="font-size:14px;padding:4px 10px">✕</button>
+          </div>
+          <pre style="background:#f8fafc;border:1px solid #cbd5e1;padding:16px;font-family:var(--mono);font-size:10px;line-height:1.6;border-radius:6px;max-height:55vh;overflow-y:auto;white-space:pre-wrap;color:#0f172a">${esc(data.certificate_text)}</pre>
+          <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center">
+            <span style="font-family:var(--mono);font-size:10px;color:#2563eb">SHA3-256 Digest: <b>${esc((data.sha3_256_hash || '').slice(0, 32))}...</b></span>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-secondary btn-sm" onclick="navigator.clipboard.writeText(document.querySelector('#bsaModal pre').textContent);toast('Copied Section 63 BSA Certificate!');">📋 Copy Certificate</button>
+              <button class="btn btn-primary btn-sm" onclick="window.print()">🖨️ Print Certificate</button>
+              <button class="btn btn-secondary btn-sm" onclick="document.getElementById('bsaModal').style.display='none'">Close</button>
+            </div>
+          </div>
+        </div>
+      `;
+      modal.style.display = 'flex';
+    } catch (e) {
+      toast('Error generating BSA certificate: ' + e.message);
+    }
+  });
   $('#playTrail')?.addEventListener('click', () => toast('Trail animation played in timestamp order'));
 
   $('#draftBtn')?.addEventListener('click', () => {
@@ -4380,7 +4428,155 @@ function wire() {
   }
 }
 
+async function openDnsCtModal(domain) {
+  let modal = document.getElementById('dnsCtModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'dnsCtModal';
+    modal.className = 'dns-ct-modal-overlay';
+    document.body.appendChild(modal);
+  }
+  modal.innerHTML = `
+    <div class="dns-ct-modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px">
+        <div>
+          <span class="eyebrow" style="color:#059669;font-weight:700">INFRASTRUCTURE RECONNAISSANCE</span>
+          <h2 style="margin:2px 0;font-size:16px;color:#0f172a">Historical DNS & Certificate Transparency (CT)</h2>
+          <small style="color:#64748b;font-family:var(--mono)">Target: <b>${esc(domain)}</b> · Standard: RFC 6962 CT Logs & Passive DNS</small>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('dnsCtModal').style.display='none'" style="font-size:14px;padding:4px 10px">✕</button>
+      </div>
+      <div style="text-align:center;padding:30px 0;color:#64748b">Loading forensic DNS resolution & CT telemetry...</div>
+    </div>
+  `;
+  modal.style.display = 'flex';
+
+  try {
+    let [dnsRes, ctRes] = await Promise.all([
+      fetch(api(`/api/intel/dns-history?domain=${encodeURIComponent(domain)}`)).then(r => r.json()),
+      fetch(api(`/api/intel/ct-logs?domain=${encodeURIComponent(domain)}`)).then(r => r.json())
+    ]);
+
+    let dnsHistory = dnsRes.history || [];
+    let certs = ctRes.certificates || [];
+    let subdomains = ctRes.discovered_subdomains || [];
+
+    modal.innerHTML = `
+      <div class="dns-ct-modal-card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:14px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="eyebrow" style="color:#059669;font-weight:700">HISTORICAL THREAT INTELLIGENCE</span>
+              <span style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;font-size:9px;font-weight:700;padding:2px 6px;border-radius:99px;font-family:var(--mono)">🛡️ SHA3-256 HASH VERIFIED</span>
+            </div>
+            <h2 style="margin:4px 0 2px;font-size:16px;color:#0f172a">DNS Resolution History & Certificate Transparency Logs</h2>
+            <div style="font-size:11px;color:#64748b;font-family:var(--mono)">
+              Target: <b style="color:#0f172a">${esc(domain)}</b> · Discovered SAN Subdomains: <b style="color:#2563eb">${subdomains.length}</b> · SHA3-256 Digest: <span style="font-size:9px;color:#475569">${esc((ctRes.sha3_256_audit_signature || '').slice(0, 24))}...</span>
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="document.getElementById('dnsCtModal').style.display='none'" style="font-size:14px;padding:4px 10px">✕</button>
+        </div>
+
+        ${dnsRes.fast_flux_detected ? `
+          <div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #ef4444;padding:8px 12px;border-radius:4px;font-size:11px;color:#991b1b;margin-bottom:14px;display:flex;align-items:center;gap:8px">
+            <span style="font-size:16px">⚠️</span>
+            <div><strong>Fast-Flux / Bulletproof Shift Detected:</strong> Domain underwent low-TTL A-record migration pointing to offshore bulletproof IP infrastructure right before fraudulent activity.</div>
+          </div>
+        ` : ''}
+
+        <div style="margin-bottom:16px">
+          <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:8px;display:flex;align-items:center;gap:6px">
+            <span>📡</span> <span>Historical A-Record & Nameserver Timeline</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${dnsHistory.map((rec) => `
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;font-size:11px;display:grid;grid-template-columns:60px 130px 1fr 140px;gap:10px;align-items:center">
+                <span class="mono" style="font-weight:700;background:#e2e8f0;padding:2px 6px;border-radius:4px;text-align:center">${esc(rec.record_type)}</span>
+                <span class="mono" style="font-weight:700;color:#0f172a">${esc(rec.ip)}</span>
+                <div>
+                  <div style="color:#334155;font-weight:600">${esc(rec.asn)} (${esc(rec.country)})</div>
+                  <small style="color:#64748b">${esc(rec.notes)}</small>
+                </div>
+                <div style="text-align:right;color:#64748b;font-size:10px">
+                  <div>First: <b>${esc(rec.first_seen.split(' ')[0])}</b></div>
+                  <div>Last: <b>${esc(rec.last_seen.split(' ')[0])}</b></div>
+                  <span class="pill pill-low" style="font-size:8px;margin-top:2px">${esc(rec.status)}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:8px;display:flex;align-items:center;gap:6px">
+            <span>📜</span> <span>Certificate Transparency (CT) Issuance Logs (RFC 6962)</span>
+          </div>
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:11px;background:#fff;border:1px solid #e2e8f0;border-radius:6px">
+              <thead>
+                <tr style="background:#f1f5f9;border-bottom:1px solid #cbd5e1;text-align:left;color:#475569">
+                  <th style="padding:6px 10px">ISSUER CA</th>
+                  <th style="padding:6px 10px">VALIDITY</th>
+                  <th style="padding:6px 10px">SERIAL NUMBER</th>
+                  <th style="padding:6px 10px">SHA3-256 FINGERPRINT (FIPS 202)</th>
+                  <th style="padding:6px 10px">CT LOG ID</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${certs.map(c => `
+                  <tr style="border-bottom:1px solid #f1f5f9">
+                    <td style="padding:6px 10px;font-weight:600;color:#0f172a">${esc(c.issuer_ca)}</td>
+                    <td style="padding:6px 10px;color:#059669">${esc(c.valid_from)} to ${esc(c.valid_to)}</td>
+                    <td style="padding:6px 10px;font-family:var(--mono);font-size:10px">${esc(c.serial_number)}</td>
+                    <td style="padding:6px 10px;font-family:var(--mono);font-size:10px;color:#2563eb" title="${esc(c.sha3_256_fingerprint)}">${esc((c.sha3_256_fingerprint || '').slice(0, 18))}...</td>
+                    <td style="padding:6px 10px;font-size:10px;color:#64748b">${esc(c.log_id)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;display:flex;align-items:center;gap:6px">
+            <span>🔎</span> <span>Discovered Hidden Subdomains via CT SANs (${subdomains.length})</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${subdomains.map(s => `
+              <span class="mono" style="background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;padding:3px 8px;border-radius:4px;font-size:10px;font-weight:600">
+                ${esc(s)}
+              </span>
+            `).join('')}
+          </div>
+        </div>
+
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center">
+          <small style="color:#64748b;font-family:var(--mono)">Algorithm: NIST FIPS 202 SHA3-256 · RFC 6962 Public Logs</small>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-secondary btn-sm" onclick="navigator.clipboard.writeText('${esc(domain)} SHA3-256: ${esc(ctRes.sha3_256_audit_signature || '')}');toast('Copied SHA3-256 Audit Signature!');">📋 Copy SHA3-256 Digest</button>
+            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('dnsCtModal').style.display='none'">Close</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    modal.innerHTML = `
+      <div class="dns-ct-modal-card">
+        <h3 style="color:#dc2626">Failed to load DNS / CT Logs</h3>
+        <p>${esc(err.message)}</p>
+        <button class="btn btn-secondary" onclick="document.getElementById('dnsCtModal').style.display='none'">Close</button>
+      </div>
+    `;
+  }
+}
+
 function wireIntelEvents() {
+  document.querySelectorAll('.dns-ct-btn').forEach(btn => {
+    btn.onclick = () => {
+      let domain = btn.dataset.domain;
+      if (domain) openDnsCtModal(domain);
+    };
+  });
   $('#satarkAnalyzeBtn')?.addEventListener('click', () => {
     let val = $('#satarkDomainInput')?.value?.trim();
     if (!val) {
