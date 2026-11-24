@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 from backend.mule_detector import MuleDetector
 from backend.trail_tracer import MoneyTrailTracer, norm_account
 from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm, generate_ai_trail_narrative
+from backend.statement_parser import parse_statement_bytes, merge_and_link_statements
 import urllib.parse
 
 ROOT = Path(__file__).resolve().parent
@@ -245,26 +246,17 @@ class Handler(SimpleHTTPRequestHandler):
                 sample_pdf_path = ROOT / "sample_data" / "Sample_Statement_SunriseTraders.pdf"
                 sample_xlsx_path = ROOT / "sample_data" / "Sample_Statement_KiranEnterprises.xlsx"
                 
-                rows = []
-                # Parse PDF
+                file_results = []
                 if sample_pdf_path.exists():
-                    import pdfplumber
-                    with pdfplumber.open(sample_pdf_path) as pdf:
-                        all_tables = []
-                        for p in pdf.pages:
-                            t = p.extract_tables()
-                            if t:
-                                for table in t: all_tables.extend(table)
-                        header = all_tables[0]
-                        raw_rows = [r for r in all_tables[1:] if r != header]
-                        res_pdf = parse_table(header, raw_rows, "Sample_Statement_SunriseTraders.pdf", statement_account="SUNRISE TRADERS (50100234567801)")
-                        rows.extend(res_pdf.get("rows", []))
-
-                # Parse XLSX
+                    with open(sample_pdf_path, "rb") as f:
+                        file_results.append(parse_statement_bytes(f.read(), "Sample_Statement_SunriseTraders.pdf"))
                 if sample_xlsx_path.exists():
                     with open(sample_xlsx_path, "rb") as f:
-                        res_xlsx = read_xlsx(f.read(), "Sample_Statement_KiranEnterprises.xlsx")
-                        rows.extend(res_xlsx.get("rows", []))
+                        file_results.append(parse_statement_bytes(f.read(), "Sample_Statement_KiranEnterprises.xlsx"))
+
+                merged = merge_and_link_statements(file_results)
+                detector = MuleDetector(merged["rows"])
+                mules = detector.detect_all()
 
                 self._send_json({
                     "success": True,
@@ -279,9 +271,12 @@ class Handler(SimpleHTTPRequestHandler):
                         "bank": "Sample National Bank",
                         "mode": "IMPS"
                     },
-                    "rows": rows,
-                    "count": len(rows),
-                    "statement_accounts": ["SUNRISE TRADERS", "KIRAN ENTERPRISES", "SUNRISE TRADERS (50100234567801)", "KIRAN ENTERPRISES (60200987654302)"]
+                    "files": file_results,
+                    "merged": merged,
+                    "rows": merged["rows"],
+                    "count": len(merged["rows"]),
+                    "mules": mules,
+                    "statement_accounts": [a["account_label"] for a in merged.get("accounts", [])]
                 })
             except Exception as e:
                 self._send_json({"success": False, "error": str(e), "rows": []}, 500)
@@ -418,63 +413,33 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json({'success': False, 'error': str(e), 'rows': []}, 500)
             return
 
-        # 4. Standard File Parse Endpoint
+        # 4. Standard File Parse Endpoint (Multi-format Statement Parser)
         if self.path == '/api/parse':
             try:
                 payload = json.loads(raw_body)
                 data = base64.b64decode(payload['content'])
                 name = Path(payload['name']).name
-                ext = payload['ext'].lower()
-
-                if ext == 'xlsx':
-                    result = read_xlsx(data, name)
-                    result['format'] = 'Excel workbook · first worksheet'
-                elif ext == 'xls':
-                    try:
-                        result = read_xls(data, name)
-                        result['format'] = 'Excel legacy workbook · first sheet'
-                    except ImportError:
-                        result = {'rows': [], 'headers': [], 'warnings': ['Install xlrd for legacy XLS support, or convert to XLSX/CSV.'], 'quality': 0, 'needs_review': True, 'message': 'Legacy XLS parser dependency is not installed'}
-                elif ext == 'pdf':
-                    try:
-                        import pdfplumber
-                        with pdfplumber.open(io.BytesIO(data)) as pdf:
-                            full_text = '\n'.join(p.extract_text() or '' for p in pdf.pages)
-                            holder, acct = extract_statement_metadata(full_text)
-                            stmt_acc = f"{holder} ({acct})" if (holder and acct) else (acct or holder)
-                            tables = []
-                            for page in pdf.pages:
-                                tables.extend(page.extract_tables() or [])
-                            if tables:
-                                all_rows = []
-                                headers = tables[0][0]
-                                for t in tables:
-                                    if not t: continue
-                                    all_rows.extend(t[1:] if t[0] == headers else t)
-                                result = parse_table(headers, all_rows, name, statement_account=stmt_acc)
-                                result['format'] = f'PDF · {len(pdf.pages)} pages ({len(result.get("rows", []))} txns)'
-                            else:
-                                # PDF has no extractable table: use LLM parser to extract unstructured rows!
-                                llm_res = parse_statement_with_llm(full_text, name)
-                                if llm_res.get('rows'):
-                                    result = {
-                                        'rows': llm_res['rows'],
-                                        'headers': ['datetime', 'from', 'to', 'amount', 'utr', 'narration'],
-                                        'raw_rows': [],
-                                        'warnings': [f"Extracted {len(llm_res['rows'])} rows via AI Statement Parser ({llm_res.get('mode')})."],
-                                        'quality': 92,
-                                        'needs_review': False,
-                                        'format': f'PDF · {len(pdf.pages)} pages (AI Structured)'
-                                    }
-                                else:
-                                    result = {'rows': [], 'headers': [], 'warnings': ['PDF text could not be extracted.'], 'quality': 0, 'needs_review': True, 'message': 'Scanned or unstructured PDF'}
-                    except ImportError:
-                        result = {'rows': [], 'headers': [], 'warnings': ['Install pdfplumber to parse PDFs.'], 'quality': 0, 'needs_review': True, 'message': 'PDF parser dependency is not installed'}
-                else:
-                    raise ValueError('Unsupported file type')
+                result = parse_statement_bytes(data, name)
                 self._send_json(result)
             except Exception as e:
-                self._send_json({'rows': [], 'headers': [], 'warnings': [f'Parser error: {e}'], 'quality': 0, 'needs_review': True})
+                self._send_json({'success': False, 'rows': [], 'headers': [], 'warnings': [f'Parser error: {e}'], 'quality': 0, 'needs_review': True})
+            return
+
+        # 5. Statements Merge & Match-linking Endpoint
+        if self.path == '/api/statements/merge':
+            try:
+                payload = json.loads(raw_body)
+                file_results = payload.get('files', [])
+                merged = merge_and_link_statements(file_results)
+                detector = MuleDetector(merged["rows"])
+                mules = detector.detect_all()
+                self._send_json({
+                    'success': True,
+                    'merged': merged,
+                    'mules': mules
+                })
+            except Exception as e:
+                self._send_json({'success': False, 'error': str(e)}, 500)
             return
 
         self.send_error(404)

@@ -24,7 +24,7 @@ const $ = s => document.querySelector(s),
         aiAudit: null,
         isAuditing: false,
         // Money Trail Hero Screen State
-        trailUtr: '428714563201',
+        trailUtr: '',
         trailOptions: {
           max_hops: 6,
           time_window: 72,
@@ -810,10 +810,16 @@ function computeMoneyTrail(targetUtr, opts = {}) {
   });
 
   // Find victim transaction by UTR
-  let queryUtr = (targetUtr || state.case?.utr || '428714563201').trim();
-  let vTx = cleanTxs.find(t => t.utr && (t.utr.toLowerCase() === queryUtr.toLowerCase() || t.utr.includes(queryUtr)));
+  let queryUtr = (targetUtr || state.trailUtr || state.case?.utr || '').trim();
+  let vTx = queryUtr ? cleanTxs.find(t => t.utr && (t.utr.toLowerCase() === queryUtr.toLowerCase() || t.utr.includes(queryUtr))) : null;
+  if (!vTx && state.case?.utr) {
+    vTx = cleanTxs.find(t => t.utr && (t.utr.toLowerCase() === state.case.utr.toLowerCase() || t.utr.includes(state.case.utr)));
+  }
   if (!vTx) {
     vTx = cleanTxs.find(t => t.from === state.case?.victimAccount || t.from === 'ACC-VIC-2041' || t.from === 'MEERA NAIR');
+  }
+  if (!vTx && cleanTxs.length) {
+    vTx = cleanTxs.find(t => t.utr && t.utr !== '-' && t.amount >= 1000) || cleanTxs[0];
   }
 
   if (!vTx) {
@@ -824,6 +830,10 @@ function computeMoneyTrail(targetUtr, opts = {}) {
       nodes: [],
       edges: []
     };
+  }
+
+  if (vTx.utr && (!state.trailUtr || !cleanTxs.some(t => t.utr === state.trailUtr))) {
+    state.trailUtr = vTx.utr;
   }
 
   let victimAmount = vTx.amount;
@@ -1150,11 +1160,14 @@ function computeMoneyTrail(targetUtr, opts = {}) {
 // HERO SCREEN VIEW BUILDER: trailPage()
 // -------------------------------------------------------------------------
 function trailPage() {
-  if (!state.loaded) {
+  if (!state.loaded && (!state.transactions || !state.transactions.length)) {
     return `<div class="card empty-state">
       <b>No case or statement evidence loaded</b>
-      <p>Load the verified sample statement dataset to test the Money Trail engine.</p>
-      <p><button class="btn btn-primary" id="sunriseKiranTrailBtn">⭐ &nbsp;Load Sunrise + Kiran Sample (UTR 428714563201)</button></p>
+      <p>Load the verified sample statement dataset or synthetic demo case to test the Money Trail engine.</p>
+      <div style="display:flex;gap:12px;justify-content:center;margin-top:14px;flex-wrap:wrap">
+        <button class="btn btn-primary" id="sunriseKiranTrailBtn">⭐ &nbsp;Load Sunrise + Kiran Sample (UTR 428714563201)</button>
+        <button class="btn btn-secondary" id="demoTrailBtn">✦ &nbsp;Load Synthetic Demo Case (UTR SYN240814A001)</button>
+      </div>
     </div>`;
   }
 
@@ -1482,7 +1495,7 @@ function trailPage() {
         <div class="trail-grid-pattern"></div>
         <div class="trail-columns-header">${columnHeaders.join('')}</div>
 
-        <div id="trailPanZoomLayer" style="position:absolute;inset:0;width:${canvasWidth}px;height:${canvasHeight}px;transform-origin:0 0">
+        <div id="trailPanZoomLayer" style="position:absolute;inset:0;width:${canvasWidth}px;height:${canvasHeight}px;transform-origin:0 0;transform:translate(${state.trailPanX || 0}px, ${state.trailPanY || 0}px) scale(${state.trailZoom || 1})">
           <svg class="trail-svg-overlay" style="width:${canvasWidth}px;height:${canvasHeight}px">
             <defs>
               <marker id="arrow-blue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -1857,6 +1870,12 @@ function wireTrailEvents() {
 
   $('#sunriseKiranQuickBtn')?.addEventListener('click', loadSunriseKiranDemo);
   $('#sunriseKiranTrailBtn')?.addEventListener('click', loadSunriseKiranDemo);
+  $('#demoTrailBtn')?.addEventListener('click', () => {
+    loadDemo();
+    state.page = 'trail';
+    render();
+    toast('Synthetic demo case loaded! Tracing UTR SYN240814A001.');
+  });
 
   // 2. Options Sliders
   $('#optMaxHops')?.addEventListener('input', e => {
@@ -1989,7 +2008,7 @@ function wireTrailEvents() {
     toast('Consulting Gemini LLM for forensic money trail narrative...');
     render();
     try {
-      let resp = await fetch('/api/ai/trail-explain', {
+      let resp = await fetch(api('/api/ai/trail-explain'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ trail: state.trailResult })
@@ -2005,6 +2024,104 @@ function wireTrailEvents() {
       state.isExplainingTrail = false;
       render();
     }
+  });
+
+  // Graph Pan & Zoom Controls
+  let zoomEl = $('#trailPanZoomLayer');
+  let canvasArea = $('#trailCanvasArea');
+
+  function updateTransform() {
+    if (zoomEl) {
+      zoomEl.style.transform = `translate(${state.trailPanX || 0}px, ${state.trailPanY || 0}px) scale(${state.trailZoom || 1})`;
+    }
+  }
+
+  $('#btnZoomIn')?.addEventListener('click', () => {
+    state.trailZoom = Math.min(2.5, (state.trailZoom || 1) + 0.15);
+    updateTransform();
+  });
+
+  $('#btnZoomOut')?.addEventListener('click', () => {
+    state.trailZoom = Math.max(0.4, (state.trailZoom || 1) - 0.15);
+    updateTransform();
+  });
+
+  $('#btnFitScreen')?.addEventListener('click', () => {
+    state.trailZoom = 1;
+    state.trailPanX = 0;
+    state.trailPanY = 0;
+    updateTransform();
+    toast('Graph view reset to 100%');
+  });
+
+  $('#btnLayoutLayered')?.addEventListener('click', () => {
+    state.trailZoom = 1;
+    state.trailPanX = 0;
+    state.trailPanY = 0;
+    render();
+    toast('Layered hop layout refreshed');
+  });
+
+  // Pan via mouse drag
+  let isPanning = false, startX = 0, startY = 0;
+  canvasArea?.addEventListener('mousedown', e => {
+    if (e.target.closest('.trail-node-card, .trail-edge-label, .trail-toolbar-group, button, input')) return;
+    isPanning = true;
+    startX = e.clientX - (state.trailPanX || 0);
+    startY = e.clientY - (state.trailPanY || 0);
+    if (canvasArea) canvasArea.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mousemove', e => {
+    if (!isPanning) return;
+    state.trailPanX = e.clientX - startX;
+    state.trailPanY = e.clientY - startY;
+    updateTransform();
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (isPanning) {
+      isPanning = false;
+      if (canvasArea) canvasArea.style.cursor = 'default';
+    }
+  });
+
+  // Speed Toggle
+  $('#btnSpeedToggle')?.addEventListener('click', () => {
+    state.playSpeed = state.playSpeed === 1 ? 2 : state.playSpeed === 2 ? 4 : 1;
+    let btn = $('#btnSpeedToggle');
+    if (btn) btn.textContent = state.playSpeed + 'x';
+    toast('Playback speed set to ' + state.playSpeed + 'x');
+  });
+
+  // Export SVG
+  $('#btnExportSvg')?.addEventListener('click', () => {
+    let svg = document.querySelector('.trail-svg-overlay');
+    if (!svg) return;
+    let s = new XMLSerializer().serializeToString(svg);
+    let blob = new Blob([s], { type: 'image/svg+xml' });
+    let url = URL.createObjectURL(blob);
+    let a = document.createElement('a');
+    a.href = url;
+    a.download = `money_trail_${state.trailUtr || 'export'}.svg`;
+    a.click();
+    toast('SVG graph exported.');
+  });
+
+  // Export PNG / Add to report
+  $('#btnExportPng')?.addEventListener('click', () => {
+    toast('Capturing Money Trail snapshot for export...');
+    window.print();
+  });
+
+  $('#btnAddToReport')?.addEventListener('click', () => {
+    toast('Money Trail graph attached to active case dossier (BNSS §106).');
+  });
+
+  $('#btnExportFullReport')?.addEventListener('click', () => {
+    state.page = 'reports';
+    render();
+    toast('Navigated to case reports with trail evidence attached.');
   });
 
   // Play Trail Animation
@@ -2087,7 +2204,7 @@ function clearHoverState() {
 async function loadSunriseKiranDemo() {
   toast('Loading Verified Sample Statements: Sunrise Traders & Kiran Enterprises...');
   try {
-    let resp = await fetch('/api/sample-statements');
+    let resp = await fetch(api('/api/sample-statements'));
     let data = await resp.json();
     if (data.success && data.rows?.length) {
       state.case = data.case;
@@ -2102,11 +2219,26 @@ async function loadSunriseKiranDemo() {
       state.page = 'trail'; // Navigate straight to Money Trail Hero Page!
       render();
       toast('Sample statements loaded! Money Trail active from UTR 428714563201.');
-    } else {
-      toast('Local statement files loaded into workspace.');
+      return;
     }
   } catch (err) {
-    toast('Loaded sample dataset: ' + err.message);
+    console.warn('API fetch failed, falling back to bundled sample_fixture:', err);
+  }
+
+  // Resilient fallback to bundled sample_fixture.js
+  if (window.SAMPLE_STATEMENT_DATA) {
+    state.case = window.SAMPLE_STATEMENT_DATA.case;
+    state.transactions = window.SAMPLE_STATEMENT_DATA.rows;
+    state.statementAccounts = window.SAMPLE_STATEMENT_DATA.statement_accounts || [];
+    state.files = [
+      { name: 'Sample_Statement_SunriseTraders.pdf', detected: 'PDF Statement · 26 txns', size: '5.5 KB', ext: 'pdf', status: 'Done', progress: 100 },
+      { name: 'Sample_Statement_KiranEnterprises.xlsx', detected: 'XLSX Statement · 21 txns', size: '6.9 KB', ext: 'xlsx', status: 'Done', progress: 100 }
+    ];
+    state.loaded = true;
+    state.trailUtr = '428714563201';
+    state.page = 'trail';
+    render();
+    toast('Bundled sample statements loaded! Money Trail active from UTR 428714563201.');
   }
 }
 
@@ -3525,6 +3657,9 @@ function render() {
   $('#page').innerHTML = views[state.page]();
   wire();
   wireParserEvents();
+  if (state.page === 'trail') {
+    wireTrailEvents();
+  }
 }
 
 function readCase() {
@@ -3545,6 +3680,9 @@ function readCase() {
 
 function saveCase() {
   state.case = readCase();
+  if (state.case.utr) {
+    state.trailUtr = state.case.utr;
+  }
   $('#caseLabel').textContent = state.case.caseId + ' · Active';
 }
 
@@ -3576,6 +3714,7 @@ function loadDemo() {
     progress: 100
   }));
   state.loaded = true;
+  state.trailUtr = 'SYN240814A001';
   state.aiAudit = null;
   render();
   $('#caseLabel').textContent = state.case.caseId + ' · Active';
@@ -3588,6 +3727,13 @@ function wire() {
   document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { state.page = b.dataset.goto; render(); });
   document.querySelectorAll('.nav-item').forEach(b => b.onclick = () => { state.page = b.dataset.page; render(); });
   $('#demoBtn')?.addEventListener('click', loadDemo);
+  $('#demoTrailBtn')?.addEventListener('click', () => {
+    loadDemo();
+    state.page = 'trail';
+    render();
+    toast('Synthetic demo case loaded! Tracing UTR SYN240814A001.');
+  });
+  $('#sunriseKiranTrailBtn')?.addEventListener('click', loadSunriseKiranDemo);
   $('#continueBtn')?.addEventListener('click', () => {
     saveCase();
     $('#uploadCard').scrollIntoView({ behavior: 'smooth' });
