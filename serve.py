@@ -370,6 +370,19 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json(get_ct_logs(domain))
             return
 
+        # === CONSORTIUM BLOCKCHAIN & ICJS GRID ROUTES ===
+        if path == '/api/blockchain/status':
+            self._send_json({
+                "network": "Consortium Blockchain Ledger",
+                "framework": "Hyperledger Fabric v3.x",
+                "consensus": "PBFT Multi-Node Consensus (100% Quorum)",
+                "nodes_online": 5,
+                "total_nodes": 5,
+                "icjs_pillars_active": 5,
+                "current_block_height": 140
+            })
+            return
+
         # Default static file handler
         if path in ('/', '/index.html'):
             self.send_response(302)

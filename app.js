@@ -2981,6 +2981,9 @@ function intelPage() {
 }
 
 function otherPage() {
+  if (state.page === 'blockchain' && window.BlockchainIcjsModule?.renderBlockchainPage) {
+    return window.BlockchainIcjsModule.renderBlockchainPage();
+  }
   if (state.page === 'relationships' && window.CrossCaseModule?.renderRelationshipsPage) {
     return window.CrossCaseModule.renderRelationshipsPage();
   }
@@ -4117,7 +4120,8 @@ function render() {
     relationships: 'Relationships',
     timeline: 'Timeline',
     requests: 'Requests',
-    reports: 'Reports'
+    reports: 'Reports',
+    blockchain: 'Blockchain & ICJS Grid'
   };
   $('#crumbTitle').textContent = labels[state.page];
   $('.nav-item.active')?.classList.remove('active');
@@ -4151,7 +4155,8 @@ function render() {
     relationships: () => (window.CrossCaseModule?.renderRelationshipsPage ? window.CrossCaseModule.renderRelationshipsPage() : otherPage()),
     timeline: otherPage,
     requests: () => (window.LegalDraftModule?.renderRequestsPage ? window.LegalDraftModule.renderRequestsPage() : otherPage()),
-    reports: otherPage
+    reports: otherPage,
+    blockchain: () => (window.BlockchainIcjsModule?.renderBlockchainPage ? window.BlockchainIcjsModule.renderBlockchainPage() : otherPage())
   };
   $('#page').innerHTML = views[state.page]();
   wire();
@@ -4164,6 +4169,9 @@ function render() {
   }
   if (state.page === 'requests') {
     window.LegalDraftModule?.wireRequestsPage?.();
+  }
+  if (state.page === 'blockchain') {
+    window.BlockchainIcjsModule?.wireEvents?.();
   }
 }
 
