@@ -19,13 +19,22 @@ from backend.cross_case import (
 from backend.dns_ct_history import get_dns_history, get_ct_logs, generate_bsa_63_certificate
 from backend.legal_requests import list_templates, generate_legal_draft
 
+import os
+import tempfile
+
 ROOT = Path(__file__).resolve().parent.parent
-DB = Path(__file__).with_name("tracegrid.sqlite3")
+if os.environ.get("VERCEL"):
+    DB = Path(tempfile.gettempdir()) / "tracegrid.sqlite3"
+else:
+    DB = Path(__file__).with_name("tracegrid.sqlite3")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    with sqlite3.connect(DB) as db:
-        db.execute("CREATE TABLE IF NOT EXISTS transactions (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    try:
+        with sqlite3.connect(DB) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS transactions (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    except Exception as e:
+        print("Database init note:", e)
     yield
 
 app = FastAPI(title="R4C TraceGrid AI Forensics API", version="1.2.0", lifespan=lifespan)
@@ -37,6 +46,8 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
+@app.get("/")
+@app.get("/api")
 @app.get("/api/health")
 def health():
     return {
