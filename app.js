@@ -126,6 +126,27 @@ const domains = [
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
       money = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 
+function getCaseAmount() {
+  if (state.case && state.case.amount && Number(state.case.amount) > 0) {
+    return Number(state.case.amount);
+  }
+  let utr = state.case?.utr || state.trailUtr;
+  if (utr && state.transactions?.length) {
+    let match = state.transactions.find(t => t.utr === utr);
+    if (match && Number(match.amount) > 0) return Number(match.amount);
+  }
+  if (state.transactions && state.transactions.length > 0) {
+    let debits = state.transactions.filter(t => (t.direction === 'debit' || !t.direction) && Number(t.amount) > 0);
+    if (debits.length > 0) {
+      let sumDebits = debits.reduce((acc, t) => acc + Number(t.amount || 0), 0);
+      if (sumDebits > 0) return sumDebits;
+    }
+    let total = state.transactions.reduce((acc, t) => acc + Number(t.amount || 0), 0);
+    if (total > 0) return total;
+  }
+  return 185000;
+}
+
 function toast(s) {
   let t = $('#toast');
   t.textContent = s;
@@ -322,6 +343,8 @@ function dashboard() {
   let parserRows = state.parser?.rows?.length || state.transactions.length;
   let totalWarnings = (state.parser?.files || state.files).reduce((a, f) => a + (f.warnings?.length || 0), 0);
 
+  let reportedAmount = getCaseAmount();
+
   return `${head('CASE OVERVIEW', 'Investigation dashboard', esc(state.case.title || state.case.caseId), '<button class="btn btn-secondary" data-goto="parser">📄 Statement Parser</button> <button class="btn btn-secondary" data-goto="intake">＋ Add more statements</button>')}
   
   <div class="card statement-parser-kpi-card" data-goto="parser" style="cursor:pointer;background:#ffffff;border:1px solid #dce3e9;border-left:5px solid #10b981;border-radius:8px;padding:20px 24px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,0.03);transition:all .15s ease">
@@ -364,7 +387,7 @@ function dashboard() {
 
   <div class="kpis">
     ${[
-      ['AMOUNT REPORTED', money(state.case.amount)],
+      ['AMOUNT REPORTED', money(reportedAmount)],
       ['TRANSACTIONS', state.transactions.length],
       ['ACCOUNTS', accounts().length],
       ['SUSPECT MULES', flags().length]
@@ -377,7 +400,7 @@ function dashboard() {
           <div>
             <span class="eyebrow" style="color:#0284c7;font-weight:700">HOP-BY-HOP ROUTING PIPELINE</span>
             <b style="font-size:13px;display:block;margin-top:2px">Victim Money Trail</b>
-            <small style="color:#64748b">Complaint UTR: <span class="mono">${esc(state.case.utr || 'SYN240814A001')}</span> · Disputed Loss: <b style="color:#dc2626">${money(state.case.amount || 185000)}</b></small>
+            <small style="color:#64748b">Complaint UTR: <span class="mono">${esc(state.case.utr || 'SYN240814A001')}</span> · Disputed Loss: <b style="color:#dc2626">${money(reportedAmount)}</b></small>
           </div>
           <button class="btn btn-secondary" data-goto="trail" style="font-size:10px;padding:5px 10px;display:inline-flex;align-items:center;gap:4px">
             <span>Open trail ↗</span>
@@ -387,14 +410,14 @@ function dashboard() {
         <div style="display:flex;gap:12px;background:#f8fafc;padding:8px 12px;border-radius:6px;border:1px solid #e2e8f0;margin-bottom:14px;flex-wrap:wrap;font-size:10px">
           <span><small style="color:#64748b;display:block;font-size:8px">TRACE DEPTH</small><b>4 Hops Resolved</b></span>
           <span><small style="color:#64748b;display:block;font-size:8px">DISPERSAL VELOCITY</small><b style="color:#ea580c">14m Total</b></span>
-          <span><small style="color:#64748b;display:block;font-size:8px">TRACED AMOUNT</small><b style="color:#059669">${money(state.case.amount || 185000)} (100%)</b></span>
+          <span><small style="color:#64748b;display:block;font-size:8px">TRACED AMOUNT</small><b style="color:#059669">${money(reportedAmount)} (100%)</b></span>
           <span><small style="color:#64748b;display:block;font-size:8px">TERMINAL SINK</small><b style="color:#dc2626">ACC-CASH-07 (Cashout)</b></span>
         </div>
 
         <div class="mini-graph" style="position:relative;padding:14px 4px 10px;margin-bottom:10px">
           <div class="graph-line" style="position:absolute;height:2px;background:linear-gradient(90deg,#0284c7 0%,#ea580c 50%,#dc2626 100%);left:8%;right:8%;top:27px;z-index:0"></div>
           ${[
-            { num: 1, role: 'Victim', acc: state.case.victimAccount || 'ACC-VIC-2041', amt: money(state.case.amount || 185000), time: '09:41', cls: 'low' },
+            { num: 1, role: 'Victim', acc: state.case.victimAccount || 'ACC-VIC-2041', amt: money(reportedAmount), time: '09:41', cls: 'low' },
             { num: 2, role: 'Mule A (L1)', acc: 'ACC-MA-1108', amt: '₹1.45L', time: '09:44 (+3m)', cls: 'critical' },
             { num: 3, role: 'Mule B/C (L2)', acc: 'Split Layer', amt: '₹1.25L', time: '09:47 (+3m)', cls: 'high' },
             { num: 4, role: 'Mule D (L3)', acc: 'ACC-MD-3370', amt: '₹1.50L', time: '09:55 (+8m)', cls: 'critical' },
@@ -4152,7 +4175,10 @@ function saveCase() {
   if (state.case.utr) {
     state.trailUtr = state.case.utr;
   }
-  $('#caseLabel').textContent = state.case.caseId + ' · Active';
+  if (!Number(state.case.amount) && state.transactions?.length) {
+    state.case.amount = getCaseAmount();
+  }
+  $('#caseLabel').textContent = (state.case.caseId || 'TG-CASE') + ' · Active';
 }
 
 function loadDemo() {
@@ -4494,6 +4520,13 @@ async function handleFiles(files) {
   }
 
   state.loaded = state.transactions.length > 0;
+  if (!state.case) state.case = {};
+  if (!Number(state.case.amount) && state.transactions.length > 0) {
+    state.case.amount = getCaseAmount();
+  }
+  if (!state.case.caseId) {
+    state.case.caseId = 'TG-2026-' + Math.floor(Math.random() * 9000 + 1000);
+  }
   $('#caseLabel').textContent = state.case.caseId + ' · Active';
   $('#txCount').textContent = state.transactions.length;
   $('#flagCount').textContent = flags().length;
