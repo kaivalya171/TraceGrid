@@ -712,6 +712,8 @@ function mulePage() {
 
       <p class="muted">Every risk score is computed by transparent rules with linked transaction evidence.</p>
       
+      ${aiAuditSection}
+
       <div class="reason-list">
         ${(a.rules || []).map(r => `
           <div class="reason">
@@ -725,8 +727,6 @@ function mulePage() {
           </div>
         `).join('')}
       </div>
-
-      ${aiAuditSection}
     </div>
   </div>`;
 }
@@ -3455,6 +3455,7 @@ function wireParserEvents() {
     } finally {
       state.isAuditing = false;
       render();
+      setTimeout(() => document.getElementById('aiDossier')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     }
   });
 
@@ -3890,6 +3891,7 @@ function wire() {
     } finally {
       state.isAuditing = false;
       render();
+      setTimeout(() => document.getElementById('aiDossier')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     }
   });
 
