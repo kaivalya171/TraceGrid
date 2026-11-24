@@ -17,27 +17,82 @@ FIELDS = ('datetime', 'debit', 'credit', 'amount', 'balance', 'counterparty', 'a
 def norm(s): 
     return re.sub(r'[^a-z0-9]+', '', str(s).lower())
 
-def parse_table(headers, rows, name):
+def extract_counterparty_from_narration(narration: str) -> str:
+    """Intelligently parses Indian bank narrations (UPI, IMPS, NEFT, RTGS, Cash, Interest)."""
+    if not narration:
+        return ""
+    s = narration.strip()
+    if re.search(r"\b(INT\.PD|INTEREST|INT\s*CREDIT)\b", s, re.I):
+        return "BANK INTEREST"
+    if re.search(r"\b(SMS\s*CHRG|CHARGES|ANNUAL\s*FEE|GST|CHRG)\b", s, re.I):
+        return "BANK CHARGES"
+    if re.search(r"\b(ATM\s*CASH|CASH\s*WDL|ATM/CASH)\b", s, re.I):
+        parts = [p.strip() for p in s.split("/") if p.strip()]
+        return parts[-1] if len(parts) > 1 else "ATM CASH WDL"
+
+    # Slash-separated format: UPI/CR/428752601815/RAVI KUMAR/ravi@xupi or IMPS/DR/.../KIRAN ENTERPRISES/...
+    parts = [p.strip() for p in s.split("/") if p.strip()]
+    if len(parts) >= 4:
+        if parts[0].upper() in ("UPI", "IMPS", "NEFT", "RTGS", "ECS", "INB") and parts[1].upper() in ("CR", "DR", "P2A", "P2P"):
+            return parts[3]
+        elif parts[0].upper() in ("UPI", "IMPS", "NEFT", "RTGS"):
+            return parts[2]
+    elif len(parts) == 3:
+        if parts[0].upper() in ("UPI", "IMPS", "NEFT", "RTGS", "ECS", "INB"):
+            return parts[2]
+            
+    # Dash-separated: UPI-428708301661-PRIYA SHARMA
+    dash_parts = [p.strip() for p in s.split("-") if p.strip()]
+    if len(dash_parts) >= 3 and dash_parts[0].upper() in ("UPI", "IMPS", "NEFT", "RTGS"):
+        return dash_parts[2]
+
+    cleaned = re.sub(r"^(UPI|IMPS|NEFT|RTGS|ECS|ACH|ATM|INB|BIL)[/: -]+(CR|DR|P2A|P2P)?[/: -]*(\d{10,18})?[/: -]*", "", s, flags=re.I).strip()
+    subparts = [p.strip() for p in cleaned.split("/") if p.strip()]
+    if subparts:
+        return subparts[0]
+    return s[:40].strip()
+
+def extract_statement_metadata(text: str):
+    """Extracts account holder name and account number from statement header."""
+    holder_match = re.search(r"Account\s*Holder\s*[:\-]\s*([A-Za-z0-9\s.,&_-]+?)(?=\s*[|\n\r]|\s*Account\s*No|\s*IFSC|\s*$)", text, re.I)
+    acct_match = re.search(r"Account\s*(?:No|Number|A/c)\s*[:\-]?\s*([0-9A-Z]{8,22})", text, re.I)
+    holder = holder_match.group(1).strip() if holder_match else ""
+    acct = acct_match.group(1).strip() if acct_match else ""
+    return holder, acct
+
+def parse_table(headers, rows, name, statement_account=""):
     keys = [norm(h) for h in headers]
     def ix(*terms): 
         return next((i for i, k in enumerate(keys) if any(t in k for t in terms)), -1)
+    
+    # Amount index: must match amount, but NOT 'valuedate' or 'valdate'
+    amt_idx = -1
+    for i, k in enumerate(keys):
+        if 'amount' in k:
+            amt_idx = i; break
+        if 'value' in k and 'date' not in k:
+            amt_idx = i; break
+
     indexes = {
-        'date': ix('date', 'time', 'timestamp'),
+        'date': ix('txndate', 'date', 'time', 'timestamp'),
         'debit': ix('debit', 'withdraw'),
         'credit': ix('credit', 'deposit'),
-        'amount': ix('amount', 'value'),
+        'amount': amt_idx,
         'balance': ix('balance'),
-        'counterparty': ix('counterparty', 'beneficiary', 'payee', 'sender', 'remitter', 'description'),
+        'counterparty': ix('counterparty', 'beneficiary', 'payee', 'sender', 'remitter'),
         'account': ix('account', 'acct'),
-        'utr': ix('utr', 'reference', 'transactionid', 'rrn'),
-        'narration': ix('narration', 'description', 'details', 'remark')
+        'utr': ix('utr', 'reference', 'transactionid', 'rrn', 'refno', 'chequerefno'),
+        'narration': ix('narration', 'description', 'details', 'remark', 'particulars')
     }
     recognized = indexes['date'] >= 0 and any(indexes[k] >= 0 for k in ('amount', 'debit', 'credit'))
     result = []
     for i, row in enumerate(rows, 2):
         def val(key):
             j = indexes[key]
-            return str(row[j]).strip() if 0 <= j < len(row) and row[j] is not None else ''
+            v = row[j] if 0 <= j < len(row) and row[j] is not None else ''
+            if hasattr(v, 'isoformat'):
+                return v.isoformat()
+            return str(v).strip()
         def num(v):
             try: return abs(float(re.sub(r'[^\d.\-]', '', str(v).replace(',', '')) or 0))
             except: return 0
@@ -45,18 +100,28 @@ def parse_table(headers, rows, name):
         amount = num(val('amount')) or debit or credit
         if not amount and not val('utr') and not val('date'): 
             continue
+
+        raw_narration = val('narration') or val('counterparty')
+        explicit_cp = val('counterparty') if indexes['counterparty'] != indexes['narration'] and indexes['counterparty'] >= 0 else ''
+        cp = explicit_cp or extract_counterparty_from_narration(raw_narration) or "UNKNOWN"
+        acc = val('account') or statement_account or Path(name).stem
+
+        is_debit = debit > 0 or (val('debit') and not val('credit'))
+        src = acc if is_debit else cp
+        dst = cp if is_debit else acc
+
         result.append({
             'id': f'UP-{name}-{i}',
             'datetime': val('date'),
-            'from': val('account') if debit else (val('counterparty') or 'UNKNOWN'),
-            'to': val('counterparty') if debit else (val('account') or 'UNKNOWN'),
+            'from': src,
+            'to': dst,
             'amount': amount,
-            'direction': 'debit' if debit else 'credit',
+            'direction': 'debit' if is_debit else 'credit',
             'balance': num(val('balance')) or None,
-            'counterparty': val('counterparty'),
-            'account_reference': val('account'),
+            'counterparty': cp,
+            'account_reference': acc,
             'utr': val('utr'),
-            'narration': val('narration') or val('counterparty'),
+            'narration': raw_narration,
             'source_file': name,
             'source_row': f'row {i}'
         })
@@ -74,33 +139,55 @@ def parse_table(headers, rows, name):
     }
 
 def read_xlsx(data, name):
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        shared = []
-        if 'xl/sharedStrings.xml' in z.namelist():
-            root = ET.fromstring(z.read('xl/sharedStrings.xml'))
-            shared = [''.join(t.text or '' for t in e.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t')) for e in root]
-        sheets = sorted(x for x in z.namelist() if re.fullmatch(r'xl/worksheets/sheet\d+\.xml', x))
-        if not sheets:
-            return {'rows': [], 'headers': [], 'raw_rows': [], 'warnings': ['Workbook has no readable worksheets.'], 'quality': 0, 'needs_review': True}
-        root = ET.fromstring(z.read(sheets[0]))
-        ns = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
-        table = []
-        for row in root.findall('.//m:sheetData/m:row', ns):
-            cells = []
-            for c in row.findall('m:c', ns):
-                ref = c.get('r', '')
-                col = re.match(r'[A-Z]+', ref)
-                pos = 0
-                for ch in (col.group(0) if col else 'A'): pos = pos * 26 + ord(ch) - 64
-                while len(cells) < pos: cells.append('')
-                v = c.find('m:v', ns)
-                value = v.text if v is not None else ''
-                if c.get('t') == 's' and value: value = shared[int(value)]
-                if c.get('t') == 'inlineStr': value = ''.join(t.text or '' for t in c.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t'))
-                cells[pos - 1] = value
-            table.append(cells)
-    result = parse_table(table[0] if table else [], table[1:], name)
-    result['raw_rows'] = table[1:]
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+        sheet = wb.active
+        table = [list(r) for r in sheet.iter_rows(values_only=True)]
+    except Exception:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            shared = []
+            if 'xl/sharedStrings.xml' in z.namelist():
+                root = ET.fromstring(z.read('xl/sharedStrings.xml'))
+                shared = [''.join(t.text or '' for t in e.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t')) for e in root]
+            sheets = sorted(x for x in z.namelist() if re.fullmatch(r'xl/worksheets/sheet\d+\.xml', x))
+            if not sheets:
+                return {'rows': [], 'headers': [], 'raw_rows': [], 'warnings': ['Workbook has no readable worksheets.'], 'quality': 0, 'needs_review': True}
+            root = ET.fromstring(z.read(sheets[0]))
+            ns = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+            table = []
+            for row in root.findall('.//m:sheetData/m:row', ns):
+                cells = []
+                for c in row.findall('m:c', ns):
+                    ref = c.get('r', '')
+                    col = re.match(r'[A-Z]+', ref)
+                    pos = 0
+                    for ch in (col.group(0) if col else 'A'): pos = pos * 26 + ord(ch) - 64
+                    while len(cells) < pos: cells.append('')
+                    v = c.find('m:v', ns)
+                    value = v.text if v is not None else ''
+                    if c.get('t') == 's' and value: value = shared[int(value)]
+                    if c.get('t') == 'inlineStr': value = ''.join(t.text or '' for t in c.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t'))
+                    cells[pos - 1] = value
+                table.append(cells)
+
+    # Find the actual table header row (which contains 'date' and ('debit'/'credit'/'amount'/'withdraw'/'deposit'))
+    header_idx = 0
+    for idx, r in enumerate(table[:25]):
+        row_strs = [norm(c) for c in r if c is not None]
+        if any('date' in s for s in row_strs) and any(any(k in s for k in ('debit', 'credit', 'amount', 'withdraw', 'deposit')) for s in row_strs):
+            header_idx = idx
+            break
+
+    # Extract account metadata from rows above the header
+    meta_text = ' '.join(' '.join(str(c) for c in r if c is not None) for r in table[:header_idx])
+    holder, acct = extract_statement_metadata(meta_text)
+    stmt_acc = f"{holder} ({acct})" if (holder and acct) else (acct or holder)
+
+    headers = table[header_idx] if table else []
+    data_rows = table[header_idx + 1:] if table else []
+    result = parse_table(headers, data_rows, name, statement_account=stmt_acc)
+    result['raw_rows'] = data_rows
     return result
 
 def read_xls(data, name):
@@ -108,8 +195,22 @@ def read_xls(data, name):
     book = xlrd.open_workbook(file_contents=data)
     sheet = book.sheet_by_index(0)
     table = [[sheet.cell_value(r, c) for c in range(sheet.ncols)] for r in range(sheet.nrows)]
-    result = parse_table(table[0] if table else [], table[1:], name)
-    result['raw_rows'] = table[1:]
+
+    header_idx = 0
+    for idx, r in enumerate(table[:25]):
+        row_strs = [norm(c) for c in r if c is not None]
+        if any('date' in s for s in row_strs) and any(any(k in s for k in ('debit', 'credit', 'amount', 'withdraw', 'deposit')) for s in row_strs):
+            header_idx = idx
+            break
+
+    meta_text = ' '.join(' '.join(str(c) for c in r if c is not None) for r in table[:header_idx])
+    holder, acct = extract_statement_metadata(meta_text)
+    stmt_acc = f"{holder} ({acct})" if (holder and acct) else (acct or holder)
+
+    headers = table[header_idx] if table else []
+    data_rows = table[header_idx + 1:] if table else []
+    result = parse_table(headers, data_rows, name, statement_account=stmt_acc)
+    result['raw_rows'] = data_rows
     return result
 
 class Handler(SimpleHTTPRequestHandler):
@@ -194,16 +295,23 @@ class Handler(SimpleHTTPRequestHandler):
                     try:
                         import pdfplumber
                         with pdfplumber.open(io.BytesIO(data)) as pdf:
+                            full_text = '\n'.join(p.extract_text() or '' for p in pdf.pages)
+                            holder, acct = extract_statement_metadata(full_text)
+                            stmt_acc = f"{holder} ({acct})" if (holder and acct) else (acct or holder)
                             tables = []
                             for page in pdf.pages:
                                 tables.extend(page.extract_tables() or [])
                             if tables:
-                                result = parse_table(tables[0][0], tables[0][1:], name)
-                                result['format'] = f'PDF · {len(pdf.pages)} pages'
+                                all_rows = []
+                                headers = tables[0][0]
+                                for t in tables:
+                                    if not t: continue
+                                    all_rows.extend(t[1:] if t[0] == headers else t)
+                                result = parse_table(headers, all_rows, name, statement_account=stmt_acc)
+                                result['format'] = f'PDF · {len(pdf.pages)} pages ({len(result.get("rows", []))} txns)'
                             else:
                                 # PDF has no extractable table: use LLM parser to extract unstructured rows!
-                                text = '\n'.join(p.extract_text() or '' for p in pdf.pages)
-                                llm_res = parse_statement_with_llm(text, name)
+                                llm_res = parse_statement_with_llm(full_text, name)
                                 if llm_res.get('rows'):
                                     result = {
                                         'rows': llm_res['rows'],

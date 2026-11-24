@@ -72,8 +72,50 @@ function head(over, title, sub, right = '') {
   return `<div class="page-head"><div><div class="eyebrow">${over}</div><h1>${title}</h1><p>${sub}</p></div><div class="head-actions">${right}</div></div>`;
 }
 
+function formatDt(dt) {
+  if (!dt) return '—';
+  let s = String(dt).replace('T', ' ');
+  let m = s.match(/^(\d{1,2}[-/][A-Za-z0-9]+[-/]\d{2,4}\s+\d{1,2}:\d{2})(?::\d{2})?/);
+  if (m) return m[1];
+  let iso = s.match(/^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})(?::\d{2})?/);
+  if (iso) return iso[1];
+  return s.length > 17 ? s.slice(0, 16) : s;
+}
+
+function extractCounterpartyFromNarration(s) {
+  if (!s) return 'UNKNOWN';
+  s = String(s).trim();
+  if (/\b(INT\.PD|INTEREST|INT\s*CREDIT)\b/i.test(s)) return 'BANK INTEREST';
+  if (/\b(SMS\s*CHRG|CHARGES|ANNUAL\s*FEE|GST|CHRG)\b/i.test(s)) return 'BANK CHARGES';
+  if (/\b(ATM\s*CASH|CASH\s*WDL|ATM\/CASH)\b/i.test(s)) {
+    let p = s.split('/').map(x => x.trim()).filter(Boolean);
+    return p.length > 1 ? p[p.length - 1] : 'ATM CASH WDL';
+  }
+  let parts = s.split('/').map(x => x.trim()).filter(Boolean);
+  if (parts.length >= 4) {
+    if (/^(UPI|IMPS|NEFT|RTGS|ECS|INB)$/i.test(parts[0]) && /^(CR|DR|P2A|P2P)$/i.test(parts[1])) {
+      return parts[3];
+    } else if (/^(UPI|IMPS|NEFT|RTGS)$/i.test(parts[0])) {
+      return parts[2];
+    }
+  } else if (parts.length === 3 && /^(UPI|IMPS|NEFT|RTGS|ECS|INB)$/i.test(parts[0])) {
+    return parts[2];
+  }
+  let dash = s.split('-').map(x => x.trim()).filter(Boolean);
+  if (dash.length >= 3 && /^(UPI|IMPS|NEFT|RTGS)$/i.test(dash[0])) {
+    return dash[2];
+  }
+  let cleaned = s.replace(/^(UPI|IMPS|NEFT|RTGS|ECS|ACH|ATM|INB|BIL)[/: -]+(CR|DR|P2A|P2P)?[/: -]*(\d{10,18})?[/: -]*/i, '').trim();
+  let sub = cleaned.split('/').map(x => x.trim()).filter(Boolean);
+  return (sub.length ? sub[0] : s.slice(0, 40)).trim();
+}
+
 function txRows(rows) {
-  return `<div class="table-scroll"><table><thead><tr><th>DATE / TIME</th><th>FROM → TO</th><th>AMOUNT</th><th>UTR</th><th>NARRATION</th><th>FILE / ROW</th></tr></thead><tbody>${rows.map(t => `<tr><td class="mono">${esc((t.datetime || '').replace('T', ' ').slice(0, 16))}</td><td class="mono">${esc(t.from)}<small>→ ${esc(t.to)}</small></td><td class="amount">${money(t.amount)}</td><td class="mono">${esc(t.utr || '—')}</td><td>${esc(t.narration || '—')}</td><td class="evidence">${esc(t.source_file)}<small>${esc(t.source_row)}</small></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-scroll"><table><thead><tr><th>DATE / TIME</th><th>FROM → TO</th><th>AMOUNT</th><th>UTR</th><th>NARRATION</th><th>FILE / ROW</th></tr></thead><tbody>${rows.map(t => {
+    let from = t.from && t.from !== 'UNKNOWN' ? t.from : (t.direction === 'debit' ? (t.account_reference || state.case?.victimAccount || 'PRIMARY_ACCOUNT') : extractCounterpartyFromNarration(t.narration));
+    let to = t.to && t.to !== 'UNKNOWN' ? t.to : (t.direction === 'credit' ? (t.account_reference || state.case?.victimAccount || 'PRIMARY_ACCOUNT') : extractCounterpartyFromNarration(t.narration));
+    return `<tr><td class="mono">${esc(formatDt(t.datetime))}</td><td class="mono">${esc(from)}<small>→ ${esc(to)}</small></td><td class="amount">${money(t.amount)}</td><td class="mono">${esc(t.utr || '—')}</td><td>${esc(t.narration || '—')}</td><td class="evidence">${esc(t.source_file)}<small>${esc(t.source_row)}</small></td></tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 
 function fileCard(f) {
@@ -1008,18 +1050,23 @@ function parseCSV(text, name) {
     let dr = Number((val('debit') || '').replace(/[^\d.-]/g, '')) || 0,
         cr = Number((val('credit') || '').replace(/[^\d.-]/g, '')) || 0,
         amt = Number((val('amount') || '').replace(/[^\d.-]/g, '')) || dr || cr;
+    let rawNarration = val('narration') || val('counterparty') || '';
+    let cp = extractCounterpartyFromNarration(rawNarration) || 'UNKNOWN';
+    let acc = val('account') || state.case?.victimAccount || name.replace(/\.[^/.]+$/, "");
+    let from = val('from') || (dr ? acc : cp);
+    let to = val('to') || (cr ? acc : cp);
     return {
       id: 'UP-' + name + '-' + (i + 2),
       datetime: normalDate(val('date')),
-      from: val('from') || (dr ? val('account') : 'UNKNOWN'),
-      to: val('to') || (cr ? val('account') : 'UNKNOWN'),
+      from: from,
+      to: to,
       amount: Math.abs(amt),
       direction: dr ? 'debit' : 'credit',
       balance: Number((val('balance') || '').replace(/[^\d.-]/g, '')) || null,
-      counterparty: val('to') || val('from'),
-      account_reference: val('account'),
+      counterparty: cp,
+      account_reference: acc,
       utr: val('utr'),
-      narration: val('narration'),
+      narration: rawNarration,
       source_file: name,
       source_row: 'row ' + (i + 2)
     };
