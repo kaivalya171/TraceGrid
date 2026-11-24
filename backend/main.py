@@ -2,7 +2,9 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 import json
+import os
 import sqlite3
+import tempfile
 from typing import List, Dict, Any, Optional
 from fastapi import FastAPI, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,9 +20,6 @@ from backend.cross_case import (
 )
 from backend.dns_ct_history import get_dns_history, get_ct_logs, generate_bsa_63_certificate
 from backend.legal_requests import list_templates, generate_legal_draft
-
-import os
-import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 if os.environ.get("VERCEL"):
@@ -48,6 +47,7 @@ app.add_middleware(
 
 @app.get("/")
 @app.get("/api")
+@app.get("/health")
 @app.get("/api/health")
 def health():
     return {
@@ -59,12 +59,17 @@ def health():
         "jurisdiction": "Bharatiya Nagarik Suraksha Sanhita (BNSS) 2023 / BSA 2023"
     }
 
+@app.get("/transactions")
 @app.get("/api/transactions")
 def get_transactions():
-    with sqlite3.connect(DB) as db:
-        rows = db.execute("SELECT payload FROM transactions ORDER BY id").fetchall()
-    return {"transactions": [r[0] for r in rows], "count": len(rows)}
+    try:
+        with sqlite3.connect(DB) as db:
+            rows = db.execute("SELECT payload FROM transactions ORDER BY id").fetchall()
+        return {"transactions": [r[0] for r in rows], "count": len(rows)}
+    except Exception:
+        return {"transactions": [], "count": 0}
 
+@app.post("/mules/detect")
 @app.post("/api/mules/detect")
 def detect_mules(payload: Dict[str, Any] = Body(...)):
     """Runs the 5-rule explainable heuristic detector on transaction data."""
@@ -73,6 +78,7 @@ def detect_mules(payload: Dict[str, Any] = Body(...)):
     mules = detector.detect_all()
     return {"success": True, "count": len(mules), "mules": mules}
 
+@app.post("/ai/audit")
 @app.post("/api/ai/audit")
 def ai_audit(payload: Dict[str, Any] = Body(...)):
     """Runs Rule-Based Mule Detection and LLM Forensic narrative generation."""
@@ -83,6 +89,7 @@ def ai_audit(payload: Dict[str, Any] = Body(...)):
     audit = generate_ai_mule_audit(case_data, mules)
     return {"success": True, "mules": mules, "audit": audit}
 
+@app.post("/ai/parse-text")
 @app.post("/api/ai/parse-text")
 def ai_parse_text(payload: Dict[str, Any] = Body(...)):
     """Uses LLM to extract structured transactions from raw unstructured text."""
@@ -90,36 +97,43 @@ def ai_parse_text(payload: Dict[str, Any] = Body(...)):
     name = payload.get("name", "extracted_statement.txt")
     return parse_statement_with_llm(text, name)
 
+@app.get("/cases")
 @app.get("/api/cases")
 def get_cases():
     """Returns registry of investigated fraud cases."""
     return get_cases_payload()
 
+@app.get("/cases/{case_id}")
 @app.get("/api/cases/{case_id}")
 def get_case(case_id: str):
     """Returns forensic detail for a specific case."""
     return get_case_detail_payload(case_id)
 
+@app.get("/cross-case/links")
 @app.get("/api/cross-case/links")
 def get_cross_case_links(case_id: Optional[str] = Query(None)):
     """Cross-case entity matching matrix linking syndicates."""
     return get_cross_case_links_payload(case_id=case_id)
 
+@app.get("/cross-case/syndicates")
 @app.get("/api/cross-case/syndicates")
 def get_cross_case_syndicates():
     """Identifies multi-case syndicate fraud rings."""
     return get_syndicates_payload()
 
+@app.get("/intel/dns-history")
 @app.get("/api/intel/dns-history")
 def dns_history(domain: str = Query("sunrise-invest.in")):
     """Historical DNS resolution tracking Fast-Flux migrations."""
     return get_dns_history(domain)
 
+@app.get("/intel/ct-logs")
 @app.get("/api/intel/ct-logs")
 def ct_logs(domain: str = Query("sunrise-invest.in")):
     """Certificate Transparency logs with SAN subdomains and SHA3-256 integrity."""
     return get_ct_logs(domain)
 
+@app.post("/legal/bsa-certificate")
 @app.post("/api/legal/bsa-certificate")
 def bsa_certificate(payload: Dict[str, Any] = Body(...)):
     """Section 63 BSA 2023 Certificate with NIST FIPS 202 SHA3-256 seal."""
@@ -128,11 +142,13 @@ def bsa_certificate(payload: Dict[str, Any] = Body(...)):
     evidence = payload.get("evidence_payload", "")
     return generate_bsa_63_certificate(case_id, officer, evidence)
 
+@app.get("/legal/templates")
 @app.get("/api/legal/templates")
 def legal_templates():
     """Lists available BNSS 2023 / IT Act statutory notice templates."""
     return {"templates": list_templates()}
 
+@app.post("/legal/generate")
 @app.post("/api/legal/generate")
 def legal_generate(payload: Dict[str, Any] = Body(...)):
     """Generates formal statutory requisition notices."""
@@ -140,6 +156,7 @@ def legal_generate(payload: Dict[str, Any] = Body(...)):
     entity_data = payload.get("entity_data", {})
     return generate_legal_draft(template_type, entity_data)
 
+@app.get("/cases/{case_id}/trail")
 @app.get("/api/cases/{case_id}/trail")
 def get_case_trail(
     case_id: str,
@@ -151,9 +168,12 @@ def get_case_trail(
     allocation: str = "fifo"
 ):
     """Traces funds hop-by-hop from a victim transaction UTR."""
-    with sqlite3.connect(DB) as db:
-        rows = db.execute("SELECT payload FROM transactions").fetchall()
-    txs = [json.loads(r[0]) for r in rows] if rows else []
+    try:
+        with sqlite3.connect(DB) as db:
+            rows = db.execute("SELECT payload FROM transactions").fetchall()
+        txs = [json.loads(r[0]) for r in rows] if rows else []
+    except Exception:
+        txs = []
     tracer = MoneyTrailTracer(txs)
     return tracer.trace(
         victim_utr=utr,
@@ -164,6 +184,7 @@ def get_case_trail(
         allocation_method=allocation
     )
 
+@app.post("/trail/trace")
 @app.post("/api/trail/trace")
 def trace_trail(payload: Dict[str, Any] = Body(...)):
     """Traces money trail from payload transactions and options."""
@@ -184,6 +205,7 @@ def trace_trail(payload: Dict[str, Any] = Body(...)):
         merge_parallel=bool(opts.get("merge_parallel", False))
     )
 
+@app.post("/ai/trail-explain")
 @app.post("/api/ai/trail-explain")
 def explain_trail(payload: Dict[str, Any] = Body(...)):
     """Generates an AI plain-English narrative of the trail without altering numbers."""
