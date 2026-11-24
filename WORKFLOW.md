@@ -231,6 +231,9 @@ Under the **Reports** section, TraceGrid automatically compiles the investigatio
 | `/api/mules/detect` | `POST` | `{"transactions": [...]}` | `{"success": true, "mules": [...], "count": N}` | Evaluates all 5 rules across transactions and returns ranked suspect accounts. |
 | `/api/ai/audit` | `POST` | `{"case": {...}, "transactions": [...]}` | `{"success": true, "mules": [...], "audit": {...}}` | Runs Gemini 3.8 Flash to generate MO, syndicate roles, and BNSS statutory steps. |
 | `/api/ai/parse-text` | `POST` | `{"text": "...", "name": "..."}` | `{"success": true, "rows": [...], "mode": "..."}` | Uses LLM to extract structured rows from messy/unstructured statement text. |
+| `/api/intel/dns-history` | `GET` | `?domain=...` | `{"success": true, "history": [...], "fast_flux_detected": bool}` | Retrieves historical A-record/NS changes and Fast-Flux IP shift telemetry. |
+| `/api/intel/ct-logs` | `GET` | `?domain=...` | `{"success": true, "certificates": [...], "hash_algorithm": "SHA3-256"}` | Retrieves RFC 6962 Certificate Transparency logs, SAN subdomains, and SHA3-256 fingerprints. |
+| `/api/legal/bsa-certificate` | `POST` | `{"case_id": "...", "officer_name": "..."}` | `{"success": true, "sha3_256_hash": "...", "certificate_text": "..."}` | Generates Section 63 BSA 2023 Electronic Evidence Admissibility Certificate with SHA3-256 hash. |
 
 ---
 
