@@ -8,17 +8,40 @@ from datetime import datetime
 from collections import defaultdict
 from typing import List, Dict, Any, Optional
 
-def parse_iso(dt_str: str) -> Optional[datetime]:
-    """Tolerant ISO/timestamp parser."""
-    if not dt_str:
+def parse_iso(dt_val: Any) -> Optional[datetime]:
+    """Tolerant ISO/timestamp parser supporting Indian bank statement date formats and datetime objects."""
+    if not dt_val:
         return None
+    if isinstance(dt_val, datetime):
+        return dt_val
+    dt_str = str(dt_val).strip()
     cleaned = dt_str.replace("Z", "+00:00").replace(" ", "T")
     try:
         return datetime.fromisoformat(cleaned)
     except Exception:
-        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        pass
+
+    formats = (
+        "%d-%b-%Y %H:%M:%S",
+        "%d-%b-%Y %H:%M",
+        "%d-%b-%Y",
+        "%d/%m/%Y %H:%M:%S",
+        "%d/%m/%Y %H:%M",
+        "%d/%m/%Y",
+        "%d-%m-%Y %H:%M:%S",
+        "%d-%m-%Y %H:%M",
+        "%d-%m-%Y",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d"
+    )
+    for fmt in formats:
+        try:
+            return datetime.strptime(dt_str[:25].strip(), fmt)
+        except Exception:
             try:
-                return datetime.strptime(dt_str[:19], fmt)
+                return datetime.strptime(dt_str[:19].strip(), fmt)
             except Exception:
                 continue
     return None
@@ -178,19 +201,26 @@ class MuleDetector:
         # -------------------------------------------------------------
         # RULE 4: Dormant Account Waking Up
         # Long period of no activity followed by sudden burst of transfers
+        # (excludes automated bank interest/charges from customer activity gap)
         # -------------------------------------------------------------
         dormant_burst = False
         burst_info = ""
-        valid_dates = [t for t in all_tx if t["parsed_dt"]]
+        import re
+        customer_txs = [
+            t for t in all_tx
+            if t["parsed_dt"] and t.get("counterparty") not in ("BANK INTEREST", "BANK CHARGES")
+            and not re.search(r"\b(INT\.PD|INTEREST|SMS\s*CHRG)\b", t.get("narration", ""), re.I)
+        ]
+        valid_dates = customer_txs if len(customer_txs) >= 2 else [t for t in all_tx if t["parsed_dt"]]
         for i in range(len(valid_dates) - 1):
             t1 = valid_dates[i]["parsed_dt"]
             t2 = valid_dates[i + 1]["parsed_dt"]
             gap_days = (t2 - t1).total_seconds() / 86400.0
-            if gap_days >= 14:  # At least 2 weeks of zero activity
+            if gap_days >= 14:  # At least 2 weeks of zero customer activity
                 # Check burst in the next 48 hours
                 burst_txs = [t for t in valid_dates[i + 1:] if (t["parsed_dt"] - t2).total_seconds() <= 48 * 3600]
                 burst_sum = sum(t["amount"] for t in burst_txs)
-                if len(burst_txs) >= 2 or burst_sum >= 50000:
+                if len(burst_txs) >= 2 or burst_sum >= 40000:
                     dormant_burst = True
                     burst_info = f"Sudden burst of {len(burst_txs)} transactions (₹{burst_sum:,.0f}) within 48h following a {int(gap_days)}-day period of dormancy"
                     break

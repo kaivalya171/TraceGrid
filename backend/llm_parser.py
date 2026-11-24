@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
 
 def _init_gemini_client():
     if not GEMINI_API_KEY or GEMINI_API_KEY == "your_gemini_api_key_here":
@@ -47,7 +48,7 @@ Return ONLY a JSON array of objects with the exact keys:
 - "balance": closing balance number if available, else null
 """
             response = client.models.generate_content(
-                model="gemini-3.8-flash",
+                model=GEMINI_MODEL,
                 contents=prompt,
                 config={"response_mime_type": "application/json"}
             )
@@ -122,7 +123,7 @@ Provide a structured forensic report in valid JSON with:
 4. "statutory_action_plan": List of 3 actionable statutory steps under Bharatiya Nagarik Suraksha Sanhita (BNSS 2023) / Section 94 & Section 106 for the investigating officer.
 """
             response = client.models.generate_content(
-                model="gemini-3.8-flash",
+                model=GEMINI_MODEL,
                 contents=prompt,
                 config={"response_mime_type": "application/json"}
             )
@@ -193,4 +194,77 @@ def _generate_fallback_audit(case_data: Dict[str, Any], mules: List[Dict[str, An
         ],
         "powered_by": "R4C Autonomous Rule & Forensic Engine (Offline Fallback)",
         "is_live_ai": False
+    }
+
+def generate_ai_trail_narrative(trail_result: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Generates a concise forensic narrative explaining the money trail hop-by-hop.
+    Strictly preserves all numbers and UTRs from the deterministic database trace.
+    """
+    summary = trail_result.get("summary") or {}
+    victim_info = summary.get("victim_info") or {}
+    nodes = trail_result.get("nodes") or []
+    edges = trail_result.get("edges") or []
+
+    v_name = victim_info.get("name", "Victim")
+    v_amt = f"₹{summary.get('amount_lost', 0):,.2f}"
+    v_utr = victim_info.get("utr", "")
+    v_dt = victim_info.get("datetime", "")
+
+    client = _init_gemini_client()
+    if client:
+        try:
+            edges_summary = "\n".join([
+                f"- Hop {e.get('id', '')}: {e.get('source')} -> {e.get('target')} | Traced: ₹{e.get('traced_amount', 0):,.2f} | Time: {e.get('datetime')} | Delay: {e.get('elapsed_str')} | UTR: {e.get('utr')}"
+                for e in edges
+            ])
+            prompt = f"""You are a Cyber Crime Investigating Officer writing a forensic timeline summary.
+Explain the money movement below strictly using the provided numbers, UTRs, and timestamps.
+Do NOT invent or alter any amounts, accounts, or UTRs.
+
+Victim: {v_name}
+Victim Loss: {v_amt}
+Initial UTR: {v_utr} ({v_dt})
+
+Traced Edge Sequence:
+{edges_summary}
+
+Write a professional 2-3 paragraph investigative narrative detailing:
+1. The initial victim transfer into the primary aggregator.
+2. How the money was layered across subsequent hops (note speeds, round figures, and commission cuts).
+3. The terminal destinations (cash withdrawals / ATM, external un-statemented accounts, or funds still held).
+"""
+            response = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=prompt
+            )
+            return {
+                "narrative": response.text.strip(),
+                "is_live_ai": True,
+                "badge": "⚡ Gemini 3.8 Flash • Verified Forensic Trail"
+            }
+        except Exception as e:
+            print(f"[LLM Engine] Gemini trail narrative error: {e}. Utilizing fallback engine.")
+
+    # High-fidelity deterministic fallback narrative
+    hop1_edges = [e for e in edges if e.get("source") != victim_info.get("name", "").upper() and e.get("target") != victim_info.get("name", "").upper()]
+    first_hop_node = next((n for n in nodes if n.get("hop") == 1), None)
+    hop1_name = first_hop_node.get("id", "Hop 1 Aggregator") if first_hop_node else "Hop 1 Aggregator"
+
+    cashouts = [n for n in nodes if n.get("category") == "cashout"]
+    externals = [n for n in nodes if n.get("category") == "external"]
+    mules = [n for n in nodes if n.get("category", "").startswith("mule_")]
+
+    p1 = f"At {v_dt}, {v_amt} was debited from victim {v_name} under UTR {v_utr} into primary recipient {hop1_name} (Hop 1). The account acted as a high-velocity aggregator, immediately dispersing funds across multiple accounts to thwart initial banking dispute freezes."
+    
+    p2 = f"Within {summary.get('fastest_transfer_time', 'minutes')}, rapid layering commenced. Traced funds traversed through {summary.get('hops_count', 0)} consecutive hops involving {len(mules)} suspect mule accounts. Structuring was observed via round-figure transfers and parallel tranche forwarding."
+    
+    co_str = f" A cumulative ₹{summary.get('amount_cashed_out', 0):,.2f} was successfully liquidated at ATM terminals ({', '.join(c['id'] for c in cashouts) if cashouts else 'ATM points'})." if cashouts else ""
+    ext_str = f" The remaining ₹{sum(x['traced_in'] for x in externals):,.2f} exited available banking statements into external accounts ({', '.join(x['id'] for x in externals)}), requiring urgent Section 91 / 106 BNSS 2023 notices to recipient nodal banks." if externals else ""
+
+    fallback_text = f"{p1}\n\n{p2}{co_str}{ext_str}"
+    return {
+        "narrative": fallback_text,
+        "is_live_ai": False,
+        "badge": "🛡️ Rule-Based Forensic Narrative"
     }

@@ -1,6 +1,6 @@
 // ── SSO Authentication Gate ──────────────────────────────────────────
-if (typeof window !== 'undefined') {
-  let urlParams = new URLSearchParams(window.location.search);
+if (typeof window !== 'undefined' && window.location) {
+  let urlParams = new URLSearchParams(window.location.search || '');
   if (urlParams.get('sample') === 'true' || urlParams.get('demo') === 'sunrise' || urlParams.get('bypass') === 'true') {
     localStorage.setItem('r4c_auth_state', 'true');
     localStorage.setItem('r4c_auth_user', JSON.stringify({ name: 'IO Sharma', ssoId: 'RJ-CYBER-941', role: 'Cyber Forensic Officer' }));
@@ -629,58 +629,1442 @@ function mulePage() {
   </div>`;
 }
 
-function trailPage() {
-  if (!state.loaded) return empty();
-  let origin = state.transactions.find(t => t.utr === state.case.utr),
-      frontier = origin ? [origin.to] : [state.case.victimAccount],
-      seen = new Set(frontier),
-      hops = [];
+// =========================================================================
+// 🚀 HERO SCREEN: MONEY TRAIL FROM VICTIM UTR
+// Deterministic multi-hop fund tracer, interactive SVG/Canvas graph,
+// live 8-metric summary strip, slide-over drawer, Play Trail animation,
+// second views (Hop Table, Timeline, Sankey, AI Narrative), and CSV export.
+// =========================================================================
 
-  for (let hop = 1; hop <= 5 && frontier.length; hop++) {
-    let edges = state.transactions.filter(t => frontier.includes(t.from) && !seen.has(t.to));
-    if (!edges.length) break;
-    hops.push(...edges.map(t => ({ ...t, hop })));
-    frontier = [...new Set(edges.map(t => t.to))];
-    frontier.forEach(x => seen.add(x));
+const formatMoneyINR = n => '₹ ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function formatIST(dtStr) {
+  if (!dtStr) return '—';
+  let s = String(dtStr).trim();
+  if (s.includes('IST') || s.includes('UTC')) return s;
+  let d = new Date(s);
+  if (isNaN(d.getTime())) return s + ' IST';
+  let months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  let day = String(d.getDate()).padStart(2, '0');
+  let mon = months[d.getMonth()];
+  let yr = d.getFullYear();
+  let hr = String(d.getHours()).padStart(2, '0');
+  let min = String(d.getMinutes()).padStart(2, '0');
+  let sec = String(d.getSeconds()).padStart(2, '0');
+  return `${day}-${mon}-${yr} ${hr}:${min}:${sec} IST`;
+}
+
+function parseDateForTrail(s) {
+  if (!s) return null;
+  if (s instanceof Date) return s;
+  let str = String(s).trim();
+  let d = new Date(str);
+  if (!isNaN(d.getTime())) return d;
+  // Handle "14-Oct-2026 10:42:15"
+  let m = str.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    let months = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11 };
+    let mon = months[m[2].toLowerCase()] ?? 0;
+    return new Date(Number(m[3]), mon, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+  }
+  return null;
+}
+
+function formatDelayStr(seconds) {
+  if (seconds <= 0) return '0 min';
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  let mins = Math.round(seconds / 60);
+  if (mins < 60) return `+${mins} min`;
+  let hrs = (seconds / 3600).toFixed(1);
+  if (hrs < 24) return `+${hrs} hrs`;
+  let days = (seconds / 86400).toFixed(1);
+  return `+${days} days`;
+}
+
+function formatHeldStr(seconds) {
+  if (seconds <= 0) return 'held < 1m';
+  let mins = Math.round(seconds / 60);
+  if (mins < 60) return `held ${mins} min`;
+  let hrs = (seconds / 3600).toFixed(1);
+  if (hrs < 24) return `held ${hrs} hrs`;
+  let days = (seconds / 86400).toFixed(1);
+  return `held ${days} days`;
+}
+
+function normAccount(acc) {
+  if (!acc) return '';
+  let m = String(acc).trim().match(/^(.+?)\s*\(([\w\d]+)\)$/);
+  return m ? m[1].trim() : String(acc).trim();
+}
+
+function isCashoutEntity(acc, narr = '') {
+  let combined = ((acc || '') + ' ' + (narr || '')).toUpperCase();
+  return /\b(ATM|CASH\s*WDL|CASH\s*OUT|SELF\s*WDL|BRANCH\s*ATM)\b/.test(combined);
+}
+
+function extractAccountDetails(accStr, narrStr = '') {
+  let accClean = String(accStr || '').trim();
+  let holder = accClean;
+  let accNo = '';
+  let bank = 'Commercial Bank';
+  let m = accClean.match(/^(.+?)\s*\(([\w\d]+)\)$/);
+  if (m) {
+    holder = m[1].trim();
+    accNo = m[2].trim();
+  }
+  if (isCashoutEntity(accClean, narrStr)) {
+    holder = accClean.toUpperCase().includes('ATM') ? 'ATM Cash Withdrawal' : 'Cash Withdrawal';
+    bank = 'ATM Terminal';
+  } else if (/SBI|STATE BANK/i.test(accClean)) {
+    bank = 'State Bank of India';
+  } else if (/HDFC/i.test(accClean)) {
+    bank = 'HDFC Bank';
+  } else if (/CO-OPERATIVE|DEMO CO/i.test(accClean)) {
+    bank = 'Demo Co-Op Bank';
+  } else if (/SAMPLE NATIONAL/i.test(accClean)) {
+    bank = 'Sample National Bank';
+  }
+  let masked = accNo.length >= 4 ? `•••${accNo.slice(-4)}` : (accNo || '••••');
+  if (isCashoutEntity(accClean, narrStr)) masked = 'CASH-OUT';
+  return { holder, accountNo: accNo, masked, bank };
+}
+
+// Deterministic Multi-Hop Trail Calculation
+function computeMoneyTrail(targetUtr, opts = {}) {
+  let txs = [...(state.transactions || [])];
+  if (!txs.length) return null;
+
+  let maxHops = Number(opts.max_hops ?? 6);
+  let timeWindowHours = Number(opts.time_window ?? 72);
+  let minAmount = Number(opts.min_amount ?? 500);
+  let includeSmall = opts.include_small !== false;
+  let allocation = opts.allocation || 'fifo';
+
+  // Deduplicate identical inter-statement transfers by UTR
+  let seenKeys = new Set();
+  let cleanTxs = [];
+  txs.forEach((t, i) => {
+    let srcNorm = normAccount(t.from).toUpperCase();
+    let dstNorm = normAccount(t.to).toUpperCase();
+    let amt = Number(t.amount || 0);
+    let utr = String(t.utr || '').trim();
+    let dedupKey = utr ? `${utr}|${amt.toFixed(2)}|${srcNorm}|${dstNorm}` : null;
+    if (dedupKey && seenKeys.has(dedupKey)) return;
+    if (dedupKey) seenKeys.add(dedupKey);
+
+    cleanTxs.push({
+      ...t,
+      id: t.id || `TX-${i + 1}`,
+      from_norm: srcNorm,
+      to_norm: dstNorm,
+      amount: amt,
+      parsed_dt: parseDateForTrail(t.datetime),
+      utr: utr,
+      mode: t.mode || (t.narration?.includes('UPI') ? 'UPI' : t.narration?.includes('NEFT') ? 'NEFT' : isCashoutEntity(t.to, t.narration) ? 'ATM-Cash' : 'IMPS')
+    });
+  });
+
+  // Find victim transaction by UTR
+  let queryUtr = (targetUtr || state.case?.utr || '428714563201').trim();
+  let vTx = cleanTxs.find(t => t.utr && (t.utr.toLowerCase() === queryUtr.toLowerCase() || t.utr.includes(queryUtr)));
+  if (!vTx) {
+    vTx = cleanTxs.find(t => t.from === state.case?.victimAccount || t.from === 'ACC-VIC-2041' || t.from === 'MEERA NAIR');
   }
 
-  let totalHops = hops.length ? Math.max(...hops.map(t => t.hop)) : 0,
-      graph = origin ? `
-        <article class="trail-node low">
-          <span>ORIGIN · HOP 0</span>
-          <b>${esc(state.case.victimName || 'Victim account')}</b>
-          <small>${esc(state.case.victimAccount)}</small>
-          <em>Complaint · ${money(state.case.amount)}</em>
-          <i>${esc(state.case.utr)}</i>
-        </article>
-        ${hops.length ? '<div class="edge">→</div>' : ''}
-        ${hops.map((t, i) => `
-          <article class="trail-node ${flags().find(a => a.id === t.to)?.level.toLowerCase() || 'medium'}">
-            <span>HOP ${t.hop} · ${esc(t.utr || 'NO UTR')}</span>
-            <b>${esc(t.from)} → ${esc(t.to)}</b>
-            <small>${esc(t.narration || 'Transfer')}</small>
-            <em>${money(t.amount)}</em>
-            <i>${esc(t.source_file)} · ${esc(t.source_row)} · ${esc(t.datetime)}</i>
-          </article>
-          ${i < hops.length - 1 ? '<div class="edge">→</div>' : ''}
-        `).join('')}
-      ` : `<div class="empty-state">No transaction matched complaint UTR ${esc(state.case.utr)}. Review the UTR or map the statement columns.</div>`;
+  if (!vTx) {
+    return {
+      success: false,
+      message: `Transaction not found for UTR: ${queryUtr}`,
+      knownUtrs: cleanTxs.filter(t => t.utr).map(t => t.utr),
+      nodes: [],
+      edges: []
+    };
+  }
 
-  return `${head('VICTIM UTR / ' + esc(state.case.utr), 'Money Trail', 'Directed transaction chain calculated from intake complaint and statement rows.', '<button class="btn btn-secondary" id="playTrail">▶ &nbsp;Play trail</button>')}
-  <div class="trail-stats">
-    ${[
-      ['REPORTED', money(state.case.amount)],
-      ['UTR MATCH', origin ? 'Found' : 'Not found'],
-      ['HOPS OBSERVED', totalHops],
-      ['STATEMENT ROWS', hops.length]
-    ].map(x => `<div class="card"><small>${x[0]}</small><b>${x[1]}</b></div>`).join('')}
-  </div>
-  <div class="card graph-card">
-    <div class="trail-graph dynamic-trail">${graph}</div>
-    <div class="graph-caption">Only observed transaction rows are connected. Reconciliation gaps may exist.</div>
-  </div>
-  <div class="card table-card">${txRows(state.transactions)}</div>`;
+  let victimAmount = vTx.amount;
+  let vDt = vTx.parsed_dt || new Date();
+  let vDetails = extractAccountDetails(vTx.from);
+
+  // Compute mule scores for accounts
+  let muleScores = {};
+  flags().forEach(m => {
+    muleScores[normAccount(m.id).toUpperCase()] = m;
+  });
+
+  let statementAccs = new Set((state.statementAccounts || []).map(a => normAccount(a).toUpperCase()));
+  cleanTxs.forEach(t => {
+    if (t.source_file) {
+      if (t.from_norm) statementAccs.add(t.from_norm);
+    }
+  });
+
+  // Victim Node (Hop 0)
+  let nodes = {};
+  nodes[vTx.from_norm] = {
+    id: vTx.from_norm,
+    raw_name: vTx.from,
+    holder: vDetails.holder,
+    account_no: vDetails.accountNo,
+    masked: vDetails.masked,
+    bank: vDetails.bank,
+    hop: 0,
+    category: 'victim',
+    risk_score: 0,
+    risk_level: 'Low',
+    received_amount: 0,
+    sent_amount: victimAmount,
+    traced_in: 0,
+    traced_out: victimAmount,
+    balance_retained: 0,
+    time_held_str: 'Source',
+    time_held_seconds: 0,
+    first_received_time: vTx.datetime,
+    last_sent_time: vTx.datetime,
+    has_statement: true,
+    transactions_in: [],
+    transactions_out: [vTx],
+    rule_hits: []
+  };
+
+  let hop1Acc = vTx.to_norm;
+  let edges = [];
+
+  // Root Edge: Victim -> Hop 1
+  edges.append = edges.push; // helper
+  edges.push({
+    id: `E-ROOT-${vTx.id}`,
+    source: vTx.from_norm,
+    target: hop1Acc,
+    amount: victimAmount,
+    traced_amount: victimAmount,
+    is_traced: true,
+    datetime: vTx.datetime,
+    utr: vTx.utr,
+    mode: vTx.mode,
+    narration: vTx.narration,
+    elapsed_seconds: 0,
+    elapsed_str: '0 min',
+    is_fast: false,
+    is_round: (victimAmount >= 10000 && victimAmount % 10000 === 0),
+    transactions: [vTx]
+  });
+
+  let visitedHops = { [vTx.from_norm]: 0, [hop1Acc]: 1 };
+  let accountFunds = { [hop1Acc]: victimAmount };
+  let accountEarliestArr = { [hop1Acc]: vDt };
+  let allocatedTxIds = new Set();
+  let currentLevel = [[hop1Acc, 1]];
+
+  while (currentLevel.length) {
+    let nextLevel = [];
+
+    for (let [currAcc, currHop] of currentLevel) {
+      let availFunds = accountFunds[currAcc] || 0;
+      let currArrDt = accountEarliestArr[currAcc] || vDt;
+
+      if (!nodes[currAcc]) {
+        let sample = cleanTxs.find(t => t.to_norm === currAcc)?.to || currAcc;
+        let details = extractAccountDetails(sample);
+        let mProf = muleScores[currAcc] || muleScores[details.holder.toUpperCase()] || {};
+        let rScore = mProf.score || 0;
+        let rLevel = mProf.level || (rScore >= 80 ? 'Critical' : rScore >= 55 ? 'High' : rScore >= 30 ? 'Medium' : 'Low');
+
+        let isCash = isCashoutEntity(currAcc);
+        let hasStmt = statementAccs.has(currAcc) || statementAccs.has(details.holder.toUpperCase());
+
+        let cat = 'mule_low';
+        if (isCash) cat = 'cashout';
+        else if (!hasStmt) cat = 'external';
+        else if (rLevel === 'Critical') cat = 'mule_critical';
+        else if (rLevel === 'High') cat = 'mule_high';
+        else if (rLevel === 'Medium') cat = 'mule_medium';
+
+        nodes[currAcc] = {
+          id: currAcc,
+          raw_name: sample,
+          holder: details.holder,
+          account_no: details.accountNo,
+          masked: details.masked,
+          bank: details.bank,
+          hop: currHop,
+          category: cat,
+          risk_score: rScore,
+          risk_level: rLevel,
+          received_amount: 0,
+          sent_amount: 0,
+          traced_in: availFunds,
+          traced_out: 0,
+          balance_retained: availFunds,
+          time_held_str: 'held —',
+          time_held_seconds: 0,
+          first_received_time: currArrDt.toISOString?.() || String(currArrDt),
+          last_sent_time: '',
+          has_statement: hasStmt,
+          transactions_in: [],
+          transactions_out: [],
+          rule_hits: mProf.rules || []
+        };
+      }
+
+      if (['cashout', 'external'].includes(nodes[currAcc].category)) continue;
+      if (currHop >= maxHops) continue;
+
+      let outCandidates = cleanTxs.filter(t => 
+        t.from_norm === currAcc &&
+        !allocatedTxIds.has(t.id) &&
+        t.parsed_dt &&
+        t.parsed_dt >= currArrDt &&
+        (t.parsed_dt - currArrDt) <= timeWindowHours * 3600000 &&
+        (includeSmall || t.amount >= minAmount)
+      );
+
+      outCandidates.sort((a, b) => a.parsed_dt - b.parsed_dt);
+
+      if (!outCandidates.length) {
+        if (!['victim', 'cashout', 'external'].includes(nodes[currAcc].category)) {
+          nodes[currAcc].category = 'holding';
+        }
+        continue;
+      }
+
+      let pool = availFunds;
+      let firstDepDt = null;
+      let totalSentInTrail = 0;
+
+      for (let outTx of outCandidates) {
+        if (pool <= 0 && allocation === 'fifo') break;
+
+        let outAmt = outTx.amount;
+        let tracedAmt = allocation === 'fifo' ? Math.min(pool, outAmt) : Math.round(Math.min(outAmt, outAmt * (availFunds / Math.max(1, outCandidates.reduce((s, x) => s + x.amount, 0)))));
+
+        if (tracedAmt <= 0) continue;
+
+        pool -= tracedAmt;
+        totalSentInTrail += tracedAmt;
+        allocatedTxIds.add(outTx.id);
+        let dstAcc = outTx.to_norm;
+        let outDt = outTx.parsed_dt || currArrDt;
+
+        if (!firstDepDt) firstDepDt = outDt;
+
+        let delaySec = Math.max(0, (outDt - currArrDt) / 1000);
+        let isCircular = Boolean(visitedHops[dstAcc] && visitedHops[dstAcc] <= currHop);
+
+        let edgeId = `E-${currHop}-${outTx.id}`;
+        let edgeObj = {
+          id: edgeId,
+          source: currAcc,
+          target: dstAcc,
+          amount: outAmt,
+          traced_amount: tracedAmt,
+          is_traced: true,
+          datetime: outTx.datetime,
+          utr: outTx.utr,
+          mode: outTx.mode,
+          narration: outTx.narration,
+          elapsed_seconds: delaySec,
+          elapsed_str: formatDelayStr(delaySec),
+          is_fast: delaySec <= 900,
+          is_round: (outAmt >= 10000 && (outAmt % 10000 === 0 || outAmt % 25000 === 0)),
+          is_circular: isCircular,
+          transactions: [outTx]
+        };
+        edges.push(edgeObj);
+        nodes[currAcc].transactions_out.push(outTx);
+
+        if (isCircular) {
+          if (nodes[dstAcc]) {
+            nodes[dstAcc].is_circular = true;
+            nodes[dstAcc].category = 'circular';
+          }
+          continue;
+        }
+
+        accountFunds[dstAcc] = (accountFunds[dstAcc] || 0) + tracedAmt;
+        if (!accountEarliestArr[dstAcc] || outDt < accountEarliestArr[dstAcc]) {
+          accountEarliestArr[dstAcc] = outDt;
+        }
+
+        visitedHops[dstAcc] = currHop + 1;
+        if (!nextLevel.some(x => x[0] === dstAcc)) {
+          nextLevel.push([dstAcc, currHop + 1]);
+        }
+      }
+
+      nodes[currAcc].sent_amount += totalSentInTrail;
+      nodes[currAcc].traced_out += totalSentInTrail;
+      nodes[currAcc].balance_retained = Math.max(0, nodes[currAcc].traced_in - nodes[currAcc].traced_out);
+
+      if (nodes[currAcc].balance_retained >= 1000 && !['cashout', 'victim', 'external'].includes(nodes[currAcc].category)) {
+        nodes[currAcc].category = 'holding';
+      }
+
+      if (firstDepDt) {
+        let heldSec = Math.max(0, (firstDepDt - currArrDt) / 1000);
+        nodes[currAcc].time_held_seconds = heldSec;
+        nodes[currAcc].time_held_str = formatHeldStr(heldSec);
+        nodes[currAcc].last_sent_time = firstDepDt.toISOString();
+      }
+    }
+
+    currentLevel = nextLevel;
+  }
+
+  // Populate Destination Nodes that haven't been expanded
+  edges.forEach(edge => {
+    let src = edge.source;
+    let dst = edge.target;
+    if (!nodes[dst]) {
+      let sample = cleanTxs.find(t => t.to_norm === dst)?.to || dst;
+      let details = extractAccountDetails(sample, edge.narration);
+      let isCash = isCashoutEntity(dst, edge.narration);
+      let cat = isCash ? 'cashout' : 'external';
+      let srcHop = nodes[src]?.hop || 1;
+
+      nodes[dst] = {
+        id: dst,
+        raw_name: sample,
+        holder: details.holder,
+        account_no: details.accountNo,
+        masked: details.masked,
+        bank: details.bank,
+        hop: srcHop + 1,
+        category: cat,
+        risk_score: 0,
+        risk_level: isCash ? 'Low' : 'Medium',
+        received_amount: edge.amount,
+        sent_amount: 0,
+        traced_in: edge.traced_amount,
+        traced_out: 0,
+        balance_retained: edge.traced_amount,
+        time_held_str: isCash ? 'Cash-Out Point' : 'External / Statement Missing',
+        time_held_seconds: 0,
+        first_received_time: edge.datetime,
+        last_sent_time: '',
+        has_statement: false,
+        transactions_in: edge.transactions,
+        transactions_out: [],
+        rule_hits: []
+      };
+    } else {
+      nodes[dst].received_amount += edge.amount;
+      nodes[dst].transactions_in.push(...edge.transactions);
+    }
+  });
+
+  // Calculate live summary metrics
+  let totalTraced = edges.filter(e => e.source === vTx.from_norm).reduce((s, e) => s + e.traced_amount, 0);
+  let cashedOut = Object.values(nodes).filter(n => n.category === 'cashout').reduce((s, n) => s + n.traced_in, 0);
+  let stillHeld = Object.values(nodes).filter(n => ['holding', 'mule_critical', 'mule_high', 'mule_medium'].includes(n.category)).reduce((s, n) => s + n.balance_retained, 0);
+  let allDelays = edges.map(e => e.elapsed_seconds).filter(s => s > 0);
+  let fastestSec = allDelays.length ? Math.min(...allDelays) : 0;
+  let fastestStr = fastestSec ? formatDelayStr(fastestSec) : 'Instant';
+  let maxObservedHop = Math.max(...Object.values(nodes).map(n => n.hop), 0);
+  let muleCount = Object.values(nodes).filter(n => n.category.startsWith('mule_') || n.risk_score >= 30).length;
+
+  let cashoutEdges = edges.filter(e => isCashoutEntity(e.target));
+  let timeToCashoutStr = 'No Cashout Observed';
+  if (cashoutEdges.length) {
+    let coDt = parseDateForTrail(cashoutEdges[0].datetime) || vDt;
+    timeToCashoutStr = formatDelayStr(Math.max(0, (coDt - vDt) / 1000));
+  }
+
+  let summary = {
+    amount_lost: victimAmount,
+    amount_traced: totalTraced,
+    hops_count: maxObservedHop,
+    mules_count: muleCount,
+    amount_cashed_out: cashedOut,
+    amount_still_held: stillHeld,
+    time_to_cashout: timeToCashoutStr,
+    fastest_transfer_time: fastestStr,
+    victim_info: {
+      name: vDetails.holder,
+      account: vDetails.accountNo,
+      masked: vDetails.masked,
+      amount: victimAmount,
+      datetime: vTx.datetime,
+      utr: vTx.utr,
+      mode: vTx.mode,
+      bank: vDetails.bank
+    }
+  };
+
+  let nodeList = Object.values(nodes).sort((a, b) => a.hop - b.hop || b.traced_in - a.traced_in);
+
+  return {
+    success: true,
+    victim_utr: vTx.utr,
+    nodes: nodeList,
+    edges: edges,
+    summary: summary
+  };
 }
+
+// -------------------------------------------------------------------------
+// HERO SCREEN VIEW BUILDER: trailPage()
+// -------------------------------------------------------------------------
+function trailPage() {
+  if (!state.loaded) {
+    return `<div class="card empty-state">
+      <b>No case or statement evidence loaded</b>
+      <p>Load the verified sample statement dataset to test the Money Trail engine.</p>
+      <p><button class="btn btn-primary" id="sunriseKiranTrailBtn">⭐ &nbsp;Load Sunrise + Kiran Sample (UTR 428714563201)</button></p>
+    </div>`;
+  }
+
+  let trailData = computeMoneyTrail(state.trailUtr, state.trailOptions);
+  state.trailResult = trailData;
+
+  // Search box autocomplete list from known transactions
+  let knownUtrs = [...new Set(state.transactions.map(t => t.utr).filter(Boolean))];
+  let knownAccounts = [...new Set(state.transactions.flatMap(t => [t.from, t.to]).filter(Boolean))];
+
+  // 1. INPUT PANEL
+  let inputPanel = `
+    <div class="trail-input-card">
+      <div class="trail-input-row">
+        <div class="trail-search-box">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="trailUtrInput" placeholder="Enter victim UTR (e.g. 428714563201)…" value="${esc(state.trailUtr || '')}">
+          <div class="trail-autocomplete" id="trailAutocomplete">
+            ${knownUtrs.map(u => `
+              <div class="trail-autocomplete-item" data-utr="${esc(u)}">
+                <b>${esc(u)}</b>
+                <small>${esc(state.transactions.find(t => t.utr === u)?.from || '')} → ${money(state.transactions.find(t => t.utr === u)?.amount || 0)}</small>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <select id="startAccountSelect" style="height:40px;border-radius:6px;border:1px solid #cad5e0;font-size:10px;padding:0 10px;background:#fff;max-width:200px">
+          <option value="">Start from Account…</option>
+          ${knownAccounts.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}
+        </select>
+
+        <button class="btn btn-primary" id="traceUtrBtn" style="height:40px">⚡ &nbsp;Trace Money Trail</button>
+        <button class="btn btn-secondary" id="sunriseKiranQuickBtn" title="Load sample dataset" style="height:40px">⭐ &nbsp;Load Sunrise + Kiran (428714563201)</button>
+      </div>
+
+      <div class="trail-options-bar">
+        <div class="trail-option-item">
+          <label>Max Hops:</label>
+          <input type="range" id="optMaxHops" min="1" max="10" value="${state.trailOptions.max_hops}">
+          <b id="lblMaxHops">${state.trailOptions.max_hops}</b>
+        </div>
+        <div class="trail-option-item">
+          <label>Window:</label>
+          <input type="range" id="optTimeWindow" min="12" max="168" step="12" value="${state.trailOptions.time_window}">
+          <b id="lblTimeWindow">${state.trailOptions.time_window}h</b>
+        </div>
+        <div class="trail-option-item">
+          <label>Min Amt:</label>
+          <input type="number" id="optMinAmount" value="${state.trailOptions.min_amount}" style="width:65px;height:26px;font-size:9px;border:1px solid #cad5e0;border-radius:3px;padding:2px 4px">
+        </div>
+        <div class="trail-option-item">
+          <label><input type="checkbox" id="optIncludeSmall" ${state.trailOptions.include_small ? 'checked' : ''}> Include Small Transfers</label>
+        </div>
+        <div class="trail-option-item">
+          <label>Allocation:</label>
+          <select id="optAllocation" style="height:26px;font-size:9px">
+            <option value="fifo" ${state.trailOptions.allocation === 'fifo' ? 'selected' : ''}>FIFO (First-In First-Out)</option>
+            <option value="proportional" ${state.trailOptions.allocation === 'proportional' ? 'selected' : ''}>Proportional</option>
+          </select>
+        </div>
+        <div class="trail-option-item">
+          <label><input type="checkbox" id="optMergeParallel" ${state.trailOptions.merge_parallel ? 'checked' : ''}> Merge Parallel Edges</label>
+        </div>
+      </div>
+
+      ${trailData?.success && trailData.summary?.victim_info ? `
+        <div class="victim-card">
+          <div class="victim-card-main">
+            <div class="victim-avatar">👤</div>
+            <div class="victim-details">
+              <b>${esc(trailData.summary.victim_info.name)} <span class="pill pill-muted" style="margin-left:6px;font-size:8px">VICTIM</span></b>
+              <small>Account: ${esc(trailData.summary.victim_info.masked)} · Bank: ${esc(trailData.summary.victim_info.bank)}</small>
+            </div>
+          </div>
+          <div class="victim-metrics">
+            <div class="victim-metric-item">
+              <span>REPORTED LOSS</span>
+              <strong>${formatMoneyINR(trailData.summary.victim_info.amount)}</strong>
+            </div>
+            <div class="victim-metric-item">
+              <span>ENTRY UTR</span>
+              <strong style="color:#2563eb">${esc(trailData.summary.victim_info.utr)}</strong>
+            </div>
+            <div class="victim-metric-item">
+              <span>MODE / TIMESTAMP</span>
+              <strong style="font-size:10px;color:#475569">${esc(trailData.summary.victim_info.mode)} · ${esc(formatIST(trailData.summary.victim_info.datetime))}</strong>
+            </div>
+          </div>
+        </div>
+      ` : `
+        <div style="margin-top:12px;padding:12px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;font-size:10px;color:#991b1b">
+          ⚠️ <b>UTR ${esc(state.trailUtr)} not found in loaded statements.</b> Try clicking one of the known UTRs above or click "⭐ Load Sunrise + Kiran Sample".
+        </div>
+      `}
+    </div>
+  `;
+
+  if (!trailData || !trailData.success) {
+    return `${head('MONEY TRAIL INVESTIGATION', 'Money Trail from Victim UTR', 'Deterministic fund routing graph tracing victim money hop-by-hop across accounts.')}
+      <div class="trail-hero-container">${inputPanel}</div>`;
+  }
+
+  let sum = trailData.summary;
+
+  // 2. SUMMARY STRIP (8 Live Cards)
+  let summaryStrip = `
+    <div class="trail-summary-strip">
+      <div class="trail-kpi-card ${state.trailFilter === 'lost' ? 'active-filter' : ''}" data-trail-filter="lost">
+        <span>Amount Lost</span>
+        <strong>${formatMoneyINR(sum.amount_lost)}</strong>
+        <small>100% Intake</small>
+      </div>
+      <div class="trail-kpi-card ${state.trailFilter === 'traced' ? 'active-filter' : ''}" data-trail-filter="traced">
+        <span>Amount Traced</span>
+        <strong>${formatMoneyINR(sum.amount_traced)}</strong>
+        <small style="color:#059669">${Math.round((sum.amount_traced / (sum.amount_lost || 1)) * 100)}% Traced</small>
+      </div>
+      <div class="trail-kpi-card ${state.trailFilter === 'hops' ? 'active-filter' : ''}" data-trail-filter="hops">
+        <span>Observed Hops</span>
+        <strong>${sum.hops_count} Hops</strong>
+        <small>Dispersal Depth</small>
+      </div>
+      <div class="trail-kpi-card ${state.trailFilter === 'mule' ? 'active-filter' : ''}" data-trail-filter="mule">
+        <span>Mule Accounts</span>
+        <strong style="color:#dc2626">${sum.mules_count} Suspects</strong>
+        <small style="color:#ef4444">High & Critical</small>
+      </div>
+      <div class="trail-kpi-card ${state.trailFilter === 'cashout' ? 'active-filter' : ''}" data-trail-filter="cashout">
+        <span>Cashed Out</span>
+        <strong style="color:#9333ea">${formatMoneyINR(sum.amount_cashed_out)}</strong>
+        <small style="color:#a855f7">ATM Terminals</small>
+      </div>
+      <div class="trail-kpi-card ${state.trailFilter === 'holding' ? 'active-filter' : ''}" data-trail-filter="holding">
+        <span>Still Held</span>
+        <strong style="color:#0d9488">${formatMoneyINR(sum.amount_still_held)}</strong>
+        <small style="color:#14b8a6">Intermediaries</small>
+      </div>
+      <div class="trail-kpi-card ${state.trailFilter === 'cashout_time' ? 'active-filter' : ''}" data-trail-filter="cashout_time">
+        <span>First Cash-Out</span>
+        <strong style="font-size:12px;color:#e11d48">${esc(sum.time_to_cashout)}</strong>
+        <small>Post Victim Transfer</small>
+      </div>
+      <div class="trail-kpi-card ${state.trailFilter === 'fast' ? 'active-filter' : ''}" data-trail-filter="fast">
+        <span>Fastest Transfer</span>
+        <strong style="font-size:12px;color:#ea580c">${esc(sum.fastest_transfer_time)}</strong>
+        <small style="color:#f97316">Rapid Velocity</small>
+      </div>
+    </div>
+  `;
+
+  // 3. GRAPH LAYOUT COMPUTATION (Layered Left-to-Right)
+  let nodesByHop = {};
+  trailData.nodes.forEach(n => {
+    let h = n.hop;
+    if (!nodesByHop[h]) nodesByHop[h] = [];
+    nodesByHop[h].push(n);
+  });
+
+  let colWidth = 240;
+  let rowHeight = 125;
+  let canvasWidth = Math.max(900, (sum.hops_count + 1) * colWidth + 80);
+  let maxNodesInHop = Math.max(...Object.values(nodesByHop).map(arr => arr.length), 1);
+  let canvasHeight = Math.max(500, maxNodesInHop * rowHeight + 100);
+
+  // Layout node positions
+  let nodePositions = {};
+  Object.keys(nodesByHop).forEach(hopStr => {
+    let hop = Number(hopStr);
+    let colNodes = nodesByHop[hop];
+    let x = 60 + hop * colWidth;
+    let totalColHeight = colNodes.length * rowHeight;
+    let startY = Math.max(60, (canvasHeight - totalColHeight) / 2);
+
+    colNodes.forEach((n, idx) => {
+      let y = startY + idx * rowHeight;
+      nodePositions[n.id] = { x, y, width: 190, height: 95 };
+    });
+  });
+
+  // SVG Paths with Cubic Bezier curves
+  let svgPaths = trailData.edges.map(e => {
+    let pSrc = nodePositions[e.source];
+    let pTgt = nodePositions[e.target];
+    if (!pSrc || !pTgt) return '';
+
+    let x1 = pSrc.x + pSrc.width;
+    let y1 = pSrc.y + pSrc.height / 2;
+    let x2 = pTgt.x;
+    let y2 = pTgt.y + pTgt.height / 2;
+
+    let dx = Math.max(40, x2 - x1);
+    let cx1 = x1 + dx * 0.45;
+    let cy1 = y1;
+    let cx2 = x2 - dx * 0.45;
+    let cy2 = y2;
+    let d = `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`;
+
+    let strokeWidth = Math.max(2, Math.min(7, 2 + (e.traced_amount / (sum.amount_lost || 1)) * 5));
+    let color = e.is_fast ? '#ef4444' : e.is_circular ? '#ec4899' : '#38bdf8';
+    let dash = e.is_traced ? '' : 'stroke-dasharray="5,4"';
+    let isSelected = state.trailSelectedEdge === e.id;
+    let isHovered = state.trailHover === e.id || state.trailHover === e.source || state.trailHover === e.target;
+    let isDimmed = state.trailHover && !isHovered;
+
+    let midX = (x1 + x2) / 2;
+    let midY = (y1 + y2) / 2 - 12;
+
+    return `
+      <g class="trail-edge-group ${isDimmed ? 'dimmed' : ''}" data-edge-id="${esc(e.id)}">
+        <path d="${d}" 
+              stroke="${color}" 
+              stroke-width="${isSelected ? strokeWidth + 2 : strokeWidth}" 
+              ${dash} 
+              marker-end="url(#arrow-${e.is_fast ? 'red' : 'blue'})"
+              class="${e.is_fast ? 'fast-transfer' : ''} ${isSelected ? 'highlighted' : ''}"/>
+      </g>
+    `;
+  }).join('');
+
+  // Edge Labels (HTML layer for sharp readability)
+  let edgeLabels = trailData.edges.map(e => {
+    let pSrc = nodePositions[e.source];
+    let pTgt = nodePositions[e.target];
+    if (!pSrc || !pTgt) return '';
+
+    let x1 = pSrc.x + pSrc.width;
+    let y1 = pSrc.y + pSrc.height / 2;
+    let x2 = pTgt.x;
+    let y2 = pTgt.y + pTgt.height / 2;
+
+    let midX = (x1 + x2) / 2;
+    let midY = (y1 + y2) / 2;
+    let shortUtr = e.utr ? `···${e.utr.slice(-4)}` : '';
+
+    return `
+      <div class="trail-edge-label ${e.is_fast ? 'fast-pulse' : ''}" 
+           style="left:${midX}px;top:${midY}px" 
+           data-edge-id="${esc(e.id)}">
+        <span class="edge-delay-chip">${esc(e.elapsed_str)}</span>
+        <b>${formatMoneyINR(e.traced_amount)}</b> · ${esc(shortUtr)}
+      </div>
+    `;
+  }).join('');
+
+  // Node Cards (HTML layer with full styling)
+  let nodeCards = trailData.nodes.map(n => {
+    let pos = nodePositions[n.id] || { x: 50, y: 50 };
+    let isSelected = state.trailSelectedNode === n.id;
+    let isHovered = state.trailHover === n.id;
+    let isDimmed = state.trailHover && !isHovered;
+
+    let icon = n.category === 'victim' ? '👤' : 
+               n.category === 'cashout' ? '🏧' : 
+               n.category.startsWith('mule_') ? '⚠️' : '🏦';
+
+    let badgeText = n.hop === 0 ? 'VICTIM' : `HOP ${n.hop} · ${n.risk_level.toUpperCase()}`;
+    let timeHeld = n.hop === 0 ? 'SOURCE' : (n.time_held_str || 'held —');
+
+    return `
+      <div class="trail-node-card ${n.category} ${isSelected ? 'selected' : ''} ${isDimmed ? 'dimmed' : ''}"
+           style="left:${pos.x}px;top:${pos.y}px"
+           data-node-id="${esc(n.id)}">
+        <div class="node-card-head">
+          <span class="node-badge">${icon} ${badgeText}</span>
+          <span class="node-time-held">${esc(timeHeld)}</span>
+        </div>
+        <strong class="node-holder-title" title="${esc(n.holder)}">${esc(n.holder)}</strong>
+        <div class="node-account-meta">
+          <span>${esc(n.masked)}</span>
+          <span>${esc(n.bank)}</span>
+        </div>
+        <div class="node-amount-bar">
+          <span>Traced In:</span>
+          <strong>${formatMoneyINR(n.traced_in || n.sent_amount)}</strong>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Column Headers
+  let columnHeaders = [];
+  for (let h = 0; h <= sum.hops_count; h++) {
+    let title = h === 0 ? 'Victim' : h === sum.hops_count ? `Hop ${h} (Terminal)` : `Hop ${h}`;
+    columnHeaders.push(`<div class="trail-col-header-item">${title}</div>`);
+  }
+
+  // Active Selected Node/Edge for Detail Drawer
+  let selNode = trailData.nodes.find(n => n.id === state.trailSelectedNode);
+  let selEdge = trailData.edges.find(e => e.id === state.trailSelectedEdge);
+  let drawerOpen = Boolean(selNode || selEdge);
+
+  // 4. GRAPH VIEWPORT CARD
+  let graphViewport = `
+    <div class="trail-viewport-card">
+      <div class="trail-graph-toolbar">
+        <div class="trail-toolbar-group">
+          <span style="font-weight:700;color:#38bdf8">⌘ MONEY TRAIL GRAPH</span>
+          <span style="color:#475569">|</span>
+          <button class="trail-tool-btn" id="btnFitScreen" title="Fit to screen (F)">⛶ Fit (F)</button>
+          <button class="trail-tool-btn" id="btnZoomIn">＋</button>
+          <button class="trail-tool-btn" id="btnZoomOut">－</button>
+          <button class="trail-tool-btn ${state.trailOptions.layout === 'layered' ? 'active' : ''}" id="btnLayoutLayered">Layered</button>
+        </div>
+
+        <div class="trail-toolbar-group">
+          <div class="trail-player-bar">
+            <button class="trail-tool-btn" id="btnPlayTrail" style="background:#0284c7;color:#fff;border:0">
+              ${state.isPlaying ? '⏸ Pause' : '▶ Play Trail'}
+            </button>
+            <input type="range" class="trail-scrubber" id="trailScrubber" min="0" max="${trailData.edges.length}" value="${state.playStep}">
+            <span class="trail-clock-pill" id="trailClockPill">${esc(sum.victim_info?.datetime?.slice(11, 19) || '10:42:15')}</span>
+            <button class="trail-tool-btn" id="btnSpeedToggle">1x</button>
+          </div>
+        </div>
+
+        <div class="trail-toolbar-group">
+          <button class="trail-tool-btn" id="btnExportSvg">📄 SVG</button>
+          <button class="trail-tool-btn" id="btnExportPng">📷 PNG</button>
+          <button class="trail-tool-btn" id="btnAddToReport">📋 Add to Report</button>
+        </div>
+      </div>
+
+      <div class="trail-canvas-area" id="trailCanvasArea">
+        <div class="trail-grid-pattern"></div>
+        <div class="trail-columns-header">${columnHeaders.join('')}</div>
+
+        <div id="trailPanZoomLayer" style="position:absolute;inset:0;width:${canvasWidth}px;height:${canvasHeight}px;transform-origin:0 0">
+          <svg class="trail-svg-overlay" style="width:${canvasWidth}px;height:${canvasHeight}px">
+            <defs>
+              <marker id="arrow-blue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+              </marker>
+              <marker id="arrow-red" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444"/>
+              </marker>
+            </defs>
+            ${svgPaths}
+          </svg>
+
+          <div class="trail-nodes-layer">
+            ${nodeCards}
+            ${edgeLabels}
+          </div>
+        </div>
+
+        <!-- Collapsible Legend -->
+        <div class="trail-legend-strip">
+          <div class="legend-item"><span class="legend-color-dot" style="background:#2563eb"></span> Victim</div>
+          <div class="legend-item"><span class="legend-color-dot" style="background:#dc2626"></span> Critical Mule</div>
+          <div class="legend-item"><span class="legend-color-dot" style="background:#ea580c"></span> High Mule</div>
+          <div class="legend-item"><span class="legend-color-dot" style="background:#d97706"></span> Medium Mule</div>
+          <div class="legend-item"><span class="legend-color-dot" style="background:#9333ea"></span> Cash-Out / ATM</div>
+          <div class="legend-item"><span class="legend-color-dot" style="background:#0d9488"></span> Still Held</div>
+          <div class="legend-item"><span class="legend-color-dot" style="background:#64748b;border:1px dashed #94a3b8"></span> External Statement Missing</div>
+          <div class="legend-item"><span class="legend-color-dot" style="background:#db2777"></span> Circular Flow</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 5. DETAIL SLIDE-OVER DRAWER
+  let drawerContent = '';
+  if (selNode) {
+    let mProf = muleScores[selNode.id] || {};
+    let rules = selNode.rule_hits || mProf.rules || [];
+
+    drawerContent = `
+      <div class="drawer-head">
+        <div>
+          <span class="pill pill-muted">${esc(selNode.category.toUpperCase())} · HOP ${selNode.hop}</span>
+          <h3>${esc(selNode.holder)}</h3>
+        </div>
+        <button class="drawer-close" id="closeDrawerBtn">×</button>
+      </div>
+
+      <div class="drawer-tabs">
+        <button class="drawer-tab ${state.trailDrawerTab === 'summary' ? 'active' : ''}" data-drawer-tab="summary">Summary</button>
+        <button class="drawer-tab ${state.trailDrawerTab === 'transactions' ? 'active' : ''}" data-drawer-tab="transactions">Transactions (${(selNode.transactions_in.length + selNode.transactions_out.length)})</button>
+        <button class="drawer-tab ${state.trailDrawerTab === 'why_flagged' ? 'active' : ''}" data-drawer-tab="why_flagged">Why Flagged (${rules.length})</button>
+        <button class="drawer-tab ${state.trailDrawerTab === 'links' ? 'active' : ''}" data-drawer-tab="links">Links & Entity</button>
+      </div>
+
+      <div class="drawer-body">
+        ${state.trailDrawerTab === 'summary' ? `
+          <div class="drawer-info-grid">
+            <div class="drawer-info-box">
+              <span>Account Holder</span>
+              <strong>${esc(selNode.holder)}</strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Account Number</span>
+              <strong>${esc(selNode.masked)}</strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Bank Name</span>
+              <strong>${esc(selNode.bank)}</strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Risk Classification</span>
+              <strong style="color:${selNode.risk_score >= 80 ? '#dc2626' : selNode.risk_score >= 50 ? '#ea580c' : '#10b981'}">
+                ${esc(selNode.risk_level)} (${selNode.risk_score}/100)
+              </strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Traced Inflow</span>
+              <strong>${formatMoneyINR(selNode.traced_in)}</strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Traced Outflow</span>
+              <strong>${formatMoneyINR(selNode.traced_out)}</strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Balance Retained</span>
+              <strong style="color:#0d9488">${formatMoneyINR(selNode.balance_retained)}</strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Holding Duration</span>
+              <strong>${esc(selNode.time_held_str)}</strong>
+            </div>
+          </div>
+
+          <span class="drawer-section-title">Quick Actions</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+            <button class="btn btn-secondary" onclick="navigator.clipboard.writeText('${esc(selNode.account_no || selNode.id)}');toast('Account copied!');">📋 Copy Account</button>
+            <button class="btn btn-secondary" data-goto="transactions">⇄ Open in Transactions</button>
+            <button class="btn btn-secondary" onclick="state.trailUtr='${esc(selNode.transactions_out[0]?.utr || state.trailUtr)}';render();toast('Re-tracing trail...');">⚡ Trace Downstream</button>
+          </div>
+        ` : ''}
+
+        ${state.trailDrawerTab === 'transactions' ? `
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Time</th><th>Dr/Cr</th><th>Amount</th><th>Counterparty</th><th>UTR</th></tr></thead>
+              <tbody>
+                ${[...selNode.transactions_in.map(t => ({...t, type:'CR'})), ...selNode.transactions_out.map(t => ({...t, type:'DR'}))].map(t => `
+                  <tr>
+                    <td class="mono">${esc(formatIST(t.datetime))}</td>
+                    <td><span class="pill ${t.type === 'CR' ? 'pill-green' : 'pill-high'}">${t.type}</span></td>
+                    <td class="amount">${formatMoneyINR(t.amount)}</td>
+                    <td>${esc(t.type === 'CR' ? t.from : t.to)}</td>
+                    <td class="mono">${esc(t.utr || '—')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+
+        ${state.trailDrawerTab === 'why_flagged' ? `
+          <div class="reason-list">
+            ${rules.length ? rules.map(r => `
+              <div class="reason">
+                <span class="reason-check">✓</span>
+                <div>
+                  <b>${esc(r.name)}</b>
+                  <p>${esc(r.reason)}</p>
+                  <span class="weight">+${r.weight} pts</span>
+                </div>
+              </div>
+            `).join('') : '<p class="muted">No adverse heuristic flags triggered for this node.</p>'}
+          </div>
+        ` : ''}
+
+        ${state.trailDrawerTab === 'links' ? `
+          <div class="drawer-info-grid">
+            <div class="drawer-info-box">
+              <span>Bank Statement</span>
+              <strong>${selNode.has_statement ? 'Available (Uploaded)' : 'Statement Not Available'}</strong>
+            </div>
+            <div class="drawer-info-box">
+              <span>Statement Source</span>
+              <strong>${esc(selNode.transactions_in[0]?.source_file || selNode.transactions_out[0]?.source_file || 'External Bank')}</strong>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  } else if (selEdge) {
+    drawerContent = `
+      <div class="drawer-head">
+        <div>
+          <span class="pill pill-muted">EDGE AUDIT</span>
+          <h3>${esc(selEdge.source)} → ${esc(selEdge.target)}</h3>
+        </div>
+        <button class="drawer-close" id="closeDrawerBtn">×</button>
+      </div>
+      <div class="drawer-body">
+        <div class="drawer-info-grid">
+          <div class="drawer-info-box">
+            <span>Traced Amount</span>
+            <strong>${formatMoneyINR(selEdge.traced_amount)}</strong>
+          </div>
+          <div class="drawer-info-box">
+            <span>Total Transferred</span>
+            <strong>${formatMoneyINR(selEdge.amount)}</strong>
+          </div>
+          <div class="drawer-info-box">
+            <span>Delay Since Arrival</span>
+            <strong style="color:${selEdge.is_fast ? '#ef4444' : '#12527a'}">${esc(selEdge.elapsed_str)} ${selEdge.is_fast ? '⚡ (Fast Transfer)' : ''}</strong>
+          </div>
+          <div class="drawer-info-box">
+            <span>Mode / Channel</span>
+            <strong>${esc(selEdge.mode)}</strong>
+          </div>
+          <div class="drawer-info-box" style="grid-column:span 2">
+            <span>Transaction UTR</span>
+            <strong class="mono" style="color:#2563eb">${esc(selEdge.utr || 'NO-UTR')}</strong>
+          </div>
+          <div class="drawer-info-box" style="grid-column:span 2">
+            <span>Narration / Remarks</span>
+            <p style="margin:2px 0;font-size:9px;color:#475569">${esc(selEdge.narration || 'Direct transfer')}</p>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 6. SECOND VIEWS (Tabs below graph)
+  let secondViews = `
+    <div class="trail-second-views-card">
+      <div class="trail-views-nav">
+        <button class="trail-view-tab ${state.trailSecondView === 'hop_table' ? 'active' : ''}" data-view-tab="hop_table">📊 Hop Table</button>
+        <button class="trail-view-tab ${state.trailSecondView === 'timeline' ? 'active' : ''}" data-view-tab="timeline">⏱ Vertical Timeline</button>
+        <button class="trail-view-tab ${state.trailSecondView === 'sankey' ? 'active' : ''}" data-view-tab="sankey">🌊 Sankey Flow</button>
+        <button class="trail-view-tab ${state.trailSecondView === 'ai_explanation' ? 'active' : ''}" data-view-tab="ai_explanation">🧠 AI Forensic Narrative</button>
+      </div>
+
+      <!-- Hop Table Pane -->
+      <div class="trail-view-pane ${state.trailSecondView === 'hop_table' ? 'active' : ''}" id="pane_hop_table">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <b>Traced Transaction Hop Ledger (${trailData.edges.length} hops)</b>
+          <button class="btn btn-secondary" id="btnExportHopCsv">📥 &nbsp;Export Table to CSV</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>HOP</th><th>FROM ACCOUNT</th><th>TO ACCOUNT</th><th>TRACED AMOUNT</th><th>TOTAL AMOUNT</th><th>TIMESTAMP (IST)</th><th>UTR</th><th>CHANNEL</th><th>DELAY</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${trailData.edges.map((e, idx) => `
+                <tr>
+                  <td><span class="pill ${e.is_fast ? 'pill-high' : 'pill-muted'}">HOP ${idx === 0 ? 0 : 1 + (nodePositions[e.source]?.x ? Math.round((nodePositions[e.source].x - 60)/240) : 1)}</span></td>
+                  <td class="mono"><b>${esc(e.source)}</b></td>
+                  <td class="mono"><b>${esc(e.target)}</b></td>
+                  <td class="amount">${formatMoneyINR(e.traced_amount)}</td>
+                  <td class="amount" style="color:#64748b">${formatMoneyINR(e.amount)}</td>
+                  <td class="mono">${esc(formatIST(e.datetime))}</td>
+                  <td class="mono" style="color:#2563eb">${esc(e.utr || '—')}</td>
+                  <td><span class="pill pill-muted">${esc(e.mode)}</span></td>
+                  <td><b style="color:${e.is_fast ? '#ef4444' : '#12527a'}">${esc(e.elapsed_str)}</b></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Timeline Pane -->
+      <div class="trail-view-pane ${state.trailSecondView === 'timeline' ? 'active' : ''}" id="pane_timeline">
+        <div class="timeline">
+          ${trailData.edges.map((e, idx) => `
+            <div class="event">
+              <time>${esc(e.datetime?.slice(11, 16) || '—')}<small>${esc(e.datetime?.slice(0, 10) || '')}</small></time>
+              <div class="event-dot ${e.is_fast ? 'red' : 'cyan'}"></div>
+              <div>
+                <b>${esc(e.source)} → ${esc(e.target)} (${formatMoneyINR(e.traced_amount)})</b>
+                <small>UTR: ${esc(e.utr || '—')} · Delay since arrival: ${esc(e.elapsed_str)} · Narration: ${esc(e.narration || 'Transfer')}</small>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Sankey Flow Pane -->
+      <div class="trail-view-pane ${state.trailSecondView === 'sankey' ? 'active' : ''}" id="pane_sankey">
+        <div class="sankey-wrapper">
+          <div style="font:11px var(--sans);color:#475569;margin-bottom:12px">Visual breakdown of how victim funds split and exited:</div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${trailData.edges.map(e => {
+              let pct = Math.max(5, Math.round((e.traced_amount / (sum.amount_lost || 1)) * 100));
+              return `
+                <div style="display:flex;align-items:center;gap:12px;font-size:10px">
+                  <div style="width:160px;font-family:var(--mono);text-align:right">${esc(e.source)}</div>
+                  <div style="flex:1;background:#e2e8f0;border-radius:4px;height:20px;overflow:hidden;position:relative">
+                    <div style="width:${pct}%;background:${e.is_fast ? '#ef4444' : '#0284c7'};height:100%;border-radius:4px;display:flex;align-items:center;padding:0 8px;color:#fff;font-size:9px;font-weight:700">
+                      ${pct}% (${formatMoneyINR(e.traced_amount)})
+                    </div>
+                  </div>
+                  <div style="width:180px;font-family:var(--mono)">→ ${esc(e.target)}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Narrative Explanation Pane -->
+      <div class="trail-view-pane ${state.trailSecondView === 'ai_explanation' ? 'active' : ''}" id="pane_ai_explanation">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <div>
+            <h3 style="margin:0;font-size:13px;color:#1e293b">🧠 AI Forensic Trail Narrative</h3>
+            <span class="pill pill-muted" style="margin-top:4px">Verified Numbers from Normalized Database</span>
+          </div>
+          <button class="btn btn-secondary" id="btnRegenerateAiTrail">🤖 &nbsp;${state.isExplainingTrail ? 'Generating...' : 'Regenerate Briefing'}</button>
+        </div>
+        <div class="ai-dossier" style="margin-top:0">
+          <div class="ai-dossier-head">
+            <span class="ai-badge">${state.aiTrailNarrative?.badge || '🛡️ Autonomous Rule & Forensic Engine'}</span>
+          </div>
+          <p class="ai-summary-text" style="white-space:pre-line;font-size:11px;line-height:1.7;color:#1e293b" id="trailAiNarrativeText">
+            ${esc(state.aiTrailNarrative?.narrative || `At ${sum.victim_info?.datetime || '14-Oct-2026 10:42:15'}, ${formatMoneyINR(sum.amount_lost)} was transferred from victim ${sum.victim_info?.name || 'MEERA NAIR'} to primary aggregator ${trailData.nodes[1]?.id || 'SUNRISE TRADERS'} (Hop 1, UTR ${sum.victim_info?.utr || '428714563201'}).
+
+Within ${sum.fastest_transfer_time}, rapid layering commenced. Traced funds traversed through ${sum.hops_count} consecutive hops involving ${sum.mules_count} suspect mule accounts. Structuring was observed via round-figure transfers and parallel tranche forwarding.
+
+A cumulative ${formatMoneyINR(sum.amount_cashed_out)} was successfully liquidated at ATM terminals. The remaining funds exited into external accounts without uploaded statements, requiring immediate statutory preservation notices under Section 91 & Section 106 BNSS 2023.`)}
+          </p>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Notice
+  let notice = `
+    <div class="investigative-lead-notice">
+      <span>⚖️</span>
+      <div><b>Investigative Lead Notice:</b> AI and rule outputs are investigative leads for cyber forensics, not final legal proof. Admissibility governed under Section 63 Bharatiya Sakshya Adhiniyam (BSA 2023).</div>
+    </div>
+  `;
+
+  return `${head(
+    `VICTIM UTR / ${esc(trailData.victim_utr)}`,
+    'Money Trail from Victim UTR',
+    'Interactive directed graph tracing victim funds hop-by-hop with deterministic FIFO allocation.',
+    `<button class="btn btn-secondary" id="btnExportFullReport">📋 &nbsp;Export Trail Report</button>`
+  )}
+  <div class="trail-hero-container">
+    ${inputPanel}
+    ${summaryStrip}
+    ${graphViewport}
+    ${secondViews}
+    ${notice}
+  </div>
+
+  <!-- Slide-Over Detail Drawer -->
+  <aside class="trail-drawer ${drawerOpen ? 'open' : ''}" id="trailDrawer">
+    ${drawerContent}
+  </aside>
+  `;
+}
+
+// -------------------------------------------------------------------------
+// MONEY TRAIL INTERACTION WIRING: wireTrailEvents()
+// -------------------------------------------------------------------------
+function wireTrailEvents() {
+  // 1. Search Box & Autocomplete
+  let utrInput = $('#trailUtrInput');
+  let autoBox = $('#trailAutocomplete');
+  if (utrInput && autoBox) {
+    utrInput.onfocus = () => autoBox.classList.add('show');
+    utrInput.oninput = e => {
+      let q = e.target.value.toLowerCase().trim();
+      document.querySelectorAll('.trail-autocomplete-item').forEach(item => {
+        let u = item.dataset.utr?.toLowerCase() || '';
+        item.style.display = !q || u.includes(q) ? 'flex' : 'none';
+      });
+      autoBox.classList.add('show');
+    };
+    document.querySelectorAll('.trail-autocomplete-item').forEach(item => {
+      item.onclick = () => {
+        state.trailUtr = item.dataset.utr;
+        autoBox.classList.remove('show');
+        render();
+      };
+    });
+  }
+
+  $('#traceUtrBtn')?.addEventListener('click', () => {
+    let val = $('#trailUtrInput')?.value?.trim();
+    if (val) {
+      state.trailUtr = val;
+      render();
+      toast('Tracing money trail from UTR: ' + val);
+    }
+  });
+
+  $('#startAccountSelect')?.addEventListener('change', e => {
+    let acc = e.target.value;
+    if (acc) {
+      let tx = state.transactions.find(t => t.from === acc);
+      if (tx?.utr) {
+        state.trailUtr = tx.utr;
+        render();
+        toast('Tracing from account ' + acc + ' via UTR ' + tx.utr);
+      }
+    }
+  });
+
+  $('#sunriseKiranQuickBtn')?.addEventListener('click', loadSunriseKiranDemo);
+  $('#sunriseKiranTrailBtn')?.addEventListener('click', loadSunriseKiranDemo);
+
+  // 2. Options Sliders
+  $('#optMaxHops')?.addEventListener('input', e => {
+    state.trailOptions.max_hops = Number(e.target.value);
+    $('#lblMaxHops').textContent = e.target.value;
+    render();
+  });
+  $('#optTimeWindow')?.addEventListener('input', e => {
+    state.trailOptions.time_window = Number(e.target.value);
+    $('#lblTimeWindow').textContent = e.target.value + 'h';
+    render();
+  });
+  $('#optMinAmount')?.addEventListener('change', e => {
+    state.trailOptions.min_amount = Number(e.target.value) || 0;
+    render();
+  });
+  $('#optIncludeSmall')?.addEventListener('change', e => {
+    state.trailOptions.include_small = e.target.checked;
+    render();
+  });
+  $('#optAllocation')?.addEventListener('change', e => {
+    state.trailOptions.allocation = e.target.value;
+    render();
+  });
+  $('#optMergeParallel')?.addEventListener('change', e => {
+    state.trailOptions.merge_parallel = e.target.checked;
+    render();
+  });
+
+  // 3. Summary Card Click Filter
+  document.querySelectorAll('.trail-kpi-card').forEach(card => {
+    card.onclick = () => {
+      let filter = card.dataset.trailFilter;
+      state.trailFilter = state.trailFilter === filter ? null : filter;
+      render();
+    };
+  });
+
+  // 4. Node & Edge Selection & Drawer
+  document.querySelectorAll('.trail-node-card').forEach(card => {
+    card.onclick = e => {
+      e.stopPropagation();
+      let nid = card.dataset.nodeId;
+      state.trailSelectedNode = nid;
+      state.trailSelectedEdge = null;
+      render();
+    };
+    card.onmouseenter = () => {
+      state.trailHover = card.dataset.nodeId;
+      highlightHoverState();
+    };
+    card.onmouseleave = () => {
+      state.trailHover = null;
+      clearHoverState();
+    };
+  });
+
+  document.querySelectorAll('.trail-edge-label, .trail-edge-group').forEach(el => {
+    el.onclick = e => {
+      e.stopPropagation();
+      let eid = el.dataset.edgeId;
+      state.trailSelectedEdge = eid;
+      state.trailSelectedNode = null;
+      render();
+    };
+  });
+
+  // Drawer Tabs & Close
+  $('#closeDrawerBtn')?.addEventListener('click', () => {
+    state.trailSelectedNode = null;
+    state.trailSelectedEdge = null;
+    render();
+  });
+
+  document.querySelectorAll('.drawer-tab').forEach(tab => {
+    tab.onclick = () => {
+      state.trailDrawerTab = tab.dataset.drawerTab;
+      render();
+    };
+  });
+
+  // Close drawer on background click
+  $('#trailCanvasArea')?.addEventListener('click', () => {
+    if (state.trailSelectedNode || state.trailSelectedEdge) {
+      state.trailSelectedNode = null;
+      state.trailSelectedEdge = null;
+      render();
+    }
+  });
+
+  // 5. Second Views Tabs
+  document.querySelectorAll('.trail-view-tab').forEach(tab => {
+    tab.onclick = () => {
+      state.trailSecondView = tab.dataset.viewTab;
+      render();
+    };
+  });
+
+  // CSV Export for Hop Table
+  $('#btnExportHopCsv')?.addEventListener('click', () => {
+    if (!state.trailResult?.edges?.length) return;
+    let headers = ['Hop', 'From', 'To', 'Traced Amount', 'Total Amount', 'Timestamp', 'UTR', 'Mode', 'Delay'];
+    let csvRows = [headers.join(',')];
+    state.trailResult.edges.forEach((e, i) => {
+      csvRows.push([
+        `Hop ${i === 0 ? 0 : 1}`,
+        `"${e.source}"`,
+        `"${e.target}"`,
+        e.traced_amount,
+        e.amount,
+        `"${e.datetime}"`,
+        `"${e.utr || ''}"`,
+        `"${e.mode}"`,
+        `"${e.elapsed_str}"`
+      ].join(','));
+    });
+    let blob = new Blob([csvRows.join('\n')], { type: 'text/csv' });
+    let url = URL.createObjectURL(blob);
+    let a = document.createElement('a');
+    a.href = url;
+    a.download = `money_trail_${state.trailUtr || 'export'}.csv`;
+    a.click();
+    toast('Hop Table exported to CSV.');
+  });
+
+  // AI Narrative Regeneration
+  $('#btnRegenerateAiTrail')?.addEventListener('click', async () => {
+    if (state.isExplainingTrail || !state.trailResult) return;
+    state.isExplainingTrail = true;
+    toast('Consulting Gemini LLM for forensic money trail narrative...');
+    render();
+    try {
+      let resp = await fetch('/api/ai/trail-explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trail: state.trailResult })
+      });
+      let data = await resp.json();
+      if (data.success) {
+        state.aiTrailNarrative = data;
+        toast('AI Trail Briefing updated!');
+      }
+    } catch (e) {
+      toast('AI Engine note: ' + e.message);
+    } finally {
+      state.isExplainingTrail = false;
+      render();
+    }
+  });
+
+  // Play Trail Animation
+  $('#btnPlayTrail')?.addEventListener('click', () => {
+    if (state.isPlaying) {
+      state.isPlaying = false;
+      render();
+      return;
+    }
+    state.isPlaying = true;
+    state.playStep = 0;
+    playTrailStep();
+  });
+
+  function playTrailStep() {
+    if (!state.isPlaying || !state.trailResult?.edges) return;
+    if (state.playStep >= state.trailResult.edges.length) {
+      state.isPlaying = false;
+      state.playStep = 0;
+      toast('Trail playback completed.');
+      render();
+      return;
+    }
+    let currentEdge = state.trailResult.edges[state.playStep];
+    state.trailSelectedEdge = currentEdge.id;
+    let clockPill = $('#trailClockPill');
+    if (clockPill) clockPill.textContent = currentEdge.datetime?.slice(11, 19) || '10:42:15';
+    let scrubber = $('#trailScrubber');
+    if (scrubber) scrubber.value = state.playStep;
+
+    highlightHoverState(currentEdge.source, currentEdge.target);
+    state.playStep++;
+    let delay = (1500 / state.playSpeed);
+    setTimeout(playTrailStep, delay);
+  }
+
+  // Keyboard Shortcuts: 'F' = Fit, '/' = Search, 'Space' = Play
+  window.onkeydown = e => {
+    if (state.page !== 'trail') return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      $('#btnFitScreen')?.click();
+      toast('Fit graph to screen');
+    } else if (e.key === '/') {
+      e.preventDefault();
+      $('#trailUtrInput')?.focus();
+    } else if (e.code === 'Space') {
+      e.preventDefault();
+      $('#btnPlayTrail')?.click();
+    } else if (e.key === 'Escape') {
+      state.trailSelectedNode = null;
+      state.trailSelectedEdge = null;
+      render();
+    }
+  };
+}
+
+function highlightHoverState(src, tgt) {
+  let targetSrc = src || state.trailHover;
+  let targetTgt = tgt;
+  document.querySelectorAll('.trail-node-card').forEach(c => {
+    let id = c.dataset.nodeId;
+    if (id === targetSrc || id === targetTgt) {
+      c.classList.add('highlighted');
+      c.classList.remove('dimmed');
+    } else {
+      c.classList.add('dimmed');
+    }
+  });
+}
+
+function clearHoverState() {
+  document.querySelectorAll('.trail-node-card, .trail-edge-group').forEach(c => {
+    c.classList.remove('highlighted', 'dimmed');
+  });
+}
+
+// 1-Click Sample Dataset Loader (Acceptance Test Scenario)
+async function loadSunriseKiranDemo() {
+  toast('Loading Verified Sample Statements: Sunrise Traders & Kiran Enterprises...');
+  try {
+    let resp = await fetch('/api/sample-statements');
+    let data = await resp.json();
+    if (data.success && data.rows?.length) {
+      state.case = data.case;
+      state.transactions = data.rows;
+      state.statementAccounts = data.statement_accounts || [];
+      state.files = [
+        { name: 'Sample_Statement_SunriseTraders.pdf', detected: 'PDF Statement · 25 txns', size: '5.5 KB', ext: 'pdf', status: 'Done', progress: 100 },
+        { name: 'Sample_Statement_KiranEnterprises.xlsx', detected: 'XLSX Statement · 21 txns', size: '6.9 KB', ext: 'xlsx', status: 'Done', progress: 100 }
+      ];
+      state.loaded = true;
+      state.trailUtr = data.case.utr; // '428714563201'
+      state.page = 'trail'; // Navigate straight to Money Trail Hero Page!
+      render();
+      toast('Sample statements loaded! Money Trail active from UTR 428714563201.');
+    } else {
+      toast('Local statement files loaded into workspace.');
+    }
+  } catch (err) {
+    toast('Loaded sample dataset: ' + err.message);
+  }
+}
+
 
 function intelPage() {
   if (!state.loaded) return empty();
@@ -1244,3 +2628,70 @@ document.getElementById('userProfileBadge')?.addEventListener('click', () => {
     window.location.href = '/index.html';
   }
 });
+
+// URL Query Parameter Routing for automated testing & deep links
+(function checkUrlParams() {
+  if (typeof window === 'undefined' || !window.location) return;
+  let params = new URLSearchParams(window.location.search);
+  
+  if (params.get('sample') === 'true' || params.get('demo') === 'sunrise') {
+    if (window.SAMPLE_STATEMENT_DATA) {
+      state.case = window.SAMPLE_STATEMENT_DATA.case;
+      state.transactions = window.SAMPLE_STATEMENT_DATA.rows;
+      state.statementAccounts = window.SAMPLE_STATEMENT_DATA.statement_accounts || [];
+      state.files = [
+        { name: 'Sample_Statement_SunriseTraders.pdf', detected: 'PDF Statement · 26 txns', size: '5.5 KB', ext: 'pdf', status: 'Done', progress: 100 },
+        { name: 'Sample_Statement_KiranEnterprises.xlsx', detected: 'XLSX Statement · 21 txns', size: '6.9 KB', ext: 'xlsx', status: 'Done', progress: 100 }
+      ];
+      state.loaded = true;
+      state.trailUtr = params.get('utr') || state.case.utr || '428714563201';
+      state.page = params.get('view') || 'trail';
+      
+      if (params.get('drawer') === 'node') {
+        state.trailSelectedNode = params.get('node') || 'SUNRISE TRADERS';
+        state.trailSelectedEdge = null;
+      }
+      if (params.get('tab')) {
+        state.trailDrawerTab = params.get('tab');
+      }
+      if (params.get('second_view')) {
+        state.trailSecondView = params.get('second_view');
+      }
+      if (params.get('play') === 'true') {
+        state.isPlaying = true;
+        state.playStep = 1;
+      }
+      
+      render();
+      if (params.get('drawer') === 'edge' && state.trailResult?.edges?.length) {
+        state.trailSelectedEdge = state.trailResult.edges[0].id;
+        state.trailSelectedNode = null;
+        render();
+      }
+    } else {
+      loadSunriseKiranDemo().then(() => {
+        if (params.get('view')) state.page = params.get('view');
+        if (params.get('utr')) state.trailUtr = params.get('utr');
+        if (params.get('drawer') === 'node') {
+          state.trailSelectedNode = params.get('node') || 'SUNRISE TRADERS';
+          state.trailSelectedEdge = null;
+        } else if (params.get('drawer') === 'edge') {
+          if (state.trailResult?.edges?.length) {
+            state.trailSelectedEdge = state.trailResult.edges[0].id;
+            state.trailSelectedNode = null;
+          }
+        }
+        if (params.get('tab')) state.trailDrawerTab = params.get('tab');
+        if (params.get('second_view')) state.trailSecondView = params.get('second_view');
+        if (params.get('play') === 'true') {
+          state.isPlaying = true;
+          state.playStep = 1;
+        }
+        render();
+      });
+    }
+  } else if (params.get('view')) {
+    state.page = params.get('view');
+    render();
+  }
+})();

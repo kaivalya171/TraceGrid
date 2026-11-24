@@ -7,7 +7,8 @@ from fastapi import FastAPI, Body
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.mule_detector import MuleDetector
-from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm
+from backend.trail_tracer import MoneyTrailTracer
+from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm, generate_ai_trail_narrative
 
 DB = Path(__file__).with_name("tracegrid.sqlite3")
 
@@ -64,3 +65,53 @@ def ai_parse_text(payload: Dict[str, Any] = Body(...)):
     text = payload.get("text", "")
     name = payload.get("name", "extracted_statement.txt")
     return parse_statement_with_llm(text, name)
+
+@app.get("/api/cases/{case_id}/trail")
+def get_case_trail(
+    case_id: str,
+    utr: str = "428714563201",
+    max_hops: int = 6,
+    time_window: float = 72.0,
+    min_amount: float = 500.0,
+    include_small: bool = True,
+    allocation: str = "fifo"
+):
+    """Traces funds hop-by-hop from a victim transaction UTR."""
+    with sqlite3.connect(DB) as db:
+        rows = db.execute("SELECT payload FROM transactions").fetchall()
+    txs = [json.loads(r[0]) for r in rows] if rows else []
+    tracer = MoneyTrailTracer(txs)
+    return tracer.trace(
+        victim_utr=utr,
+        max_hops=max_hops,
+        time_window_hours=time_window,
+        min_amount=min_amount,
+        include_small=include_small,
+        allocation_method=allocation
+    )
+
+@app.post("/api/trail/trace")
+def trace_trail(payload: Dict[str, Any] = Body(...)):
+    """Traces money trail from payload transactions and options."""
+    txs = payload.get("transactions", [])
+    utr = payload.get("utr")
+    acc = payload.get("account")
+    opts = payload.get("options", {})
+    stmt_accs = payload.get("statement_accounts", [])
+    tracer = MoneyTrailTracer(txs, statement_accounts=set(stmt_accs))
+    return tracer.trace(
+        victim_utr=utr,
+        start_account=acc,
+        max_hops=int(opts.get("max_hops", 6)),
+        time_window_hours=float(opts.get("time_window", 72.0)),
+        min_amount=float(opts.get("min_amount", 500.0)),
+        include_small=bool(opts.get("include_small", True)),
+        allocation_method=str(opts.get("allocation", "fifo")),
+        merge_parallel=bool(opts.get("merge_parallel", False))
+    )
+
+@app.post("/api/ai/trail-explain")
+def explain_trail(payload: Dict[str, Any] = Body(...)):
+    """Generates an AI plain-English narrative of the trail without altering numbers."""
+    trail_data = payload.get("trail", {})
+    return generate_ai_trail_narrative(trail_data)
