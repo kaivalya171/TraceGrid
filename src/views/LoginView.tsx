@@ -193,7 +193,7 @@ export const LoginView: React.FC = () => {
                     className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md transition"
                   >
                     <span>⛓️</span>
-                    <span>Blockchain & ICJS Grid</span>
+                    <span>Blockchain Grid</span>
                     <span className="text-[9px] bg-emerald-900 text-white px-1.5 py-0.5 rounded font-mono font-bold">FABRIC v3</span>
                   </a>
                   <a
@@ -262,7 +262,7 @@ export const LoginView: React.FC = () => {
               <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-emerald-950 flex items-center gap-1.5">
                   <span>⛓️</span>
-                  <span>Blockchain & ICJS Grid Ready</span>
+                  <span>Blockchain Grid Ready</span>
                 </span>
                 <a
                   href="/tracegrid.html?view=blockchain"

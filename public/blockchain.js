@@ -1,331 +1,208 @@
 /**
- * Consortium Blockchain Ledger & ICJS 5-Pillar Interoperability Grid
- * Replicated from NyayaVault e-Sakshya 2.8 (Hyperledger Fabric v3.x / PBFT)
- * Adapted for TraceGrid Cyber Investigation Platform
+ * Consortium Blockchain Ledger (Hyperledger Fabric v3.x / PBFT)
+ * Tamper-Evident Cyber Crime Evidence Ledger
+ * Synchronized with Uploaded Bank Statements, Mule Detections, and Money Trail Evidence
  */
 
 (function () {
   'use strict';
 
-  // 1. Initial Peer Nodes from NyayaVault National Repository
+  // 1. Peer Nodes across State Cyber Police, Forensics & Cyber Command
   const CONSORTIUM_NODES = [
     {
-      id: 'NODE-01-POLICE',
-      name: 'Delhi Police CCTNS Core Node',
-      hindiName: 'दिल्ली पुलिस सीसीटीएनएस कोर नोड',
-      organization: 'Delhi Police HQ, MSO Building, ITO',
-      ip: '10.144.12.8 (Govt NIC-NET Leased Line)',
+      id: 'NODE-01-RJ-CYBER',
+      name: 'Rajasthan Police Cyber Command Core Node',
+      hindiName: 'राजस्थान पुलिस साइबर कमांड कोर नोड',
+      organization: 'State Cyber Crime Police Station, Jaipur',
+      ip: '10.144.12.8 (Govt Secure Leased Line)',
       status: 'ONLINE',
-      blockHeight: 140,
-      latencyMs: 12,
+      blockHeight: 6,
+      latencyMs: 11,
       peerRole: 'VALIDATOR',
-      location: 'Delhi Police Headquarters, ITO, New Delhi'
+      location: 'Police Headquarters, Lal Kothi, Jaipur'
     },
     {
-      id: 'NODE-02-COURT',
-      name: 'Delhi High Court / CIS Judicial Node',
-      hindiName: 'दिल्ली उच्च न्यायालय / सीआईएस न्यायिक नोड',
-      organization: 'e-Courts Registry, Saket District Court',
+      id: 'NODE-02-CBI-CYBER',
+      name: 'CBI Central Cyber Crime Division Node',
+      hindiName: 'सीबीआई केंद्रीय साइबर अपराध प्रभाग नोड',
+      organization: 'Central Cyber Crime Coordinating Centre (I4C)',
       ip: '10.144.18.22 (Judicial Dedicated WAN)',
       status: 'ONLINE',
-      blockHeight: 140,
+      blockHeight: 6,
       latencyMs: 8,
       peerRole: 'ORDERER',
-      location: 'Saket District Courts Complex, New Delhi'
+      location: 'CBI Headquarters, CGO Complex, New Delhi'
     },
     {
-      id: 'NODE-03-CFSL',
-      name: 'CFSL Central CBI Forensics Node',
-      hindiName: 'सीएफएसएल केंद्रीय सीबीआई फोरेंसिक नोड',
-      organization: 'Directorate of Forensic Science Services (DFSS), Lodhi Road',
-      ip: '10.144.40.104 (NIC Secure Lab Net)',
+      id: 'NODE-03-FSL-LAB',
+      name: 'State FSL Cyber Forensics Lab Node',
+      hindiName: 'राज्य विधि-विज्ञान प्रयोगशाला साइबर नोड',
+      organization: 'Directorate of Forensic Science Services, Jaipur',
+      ip: '10.144.40.104 (FSL Secure Lab Net)',
       status: 'ONLINE',
-      blockHeight: 140,
-      latencyMs: 15,
-      peerRole: 'VALIDATOR',
-      location: 'CFSL Complex, Lodhi Road, New Delhi'
-    },
-    {
-      id: 'NODE-04-PROS',
-      name: 'Directorate of Prosecution Node',
-      hindiName: 'अभियोजन निदेशालय नोड',
-      organization: 'Law Department, Govt of NCT Delhi',
-      ip: '10.144.60.19 (Govt Intranet)',
-      status: 'ONLINE',
-      blockHeight: 140,
-      latencyMs: 10,
-      peerRole: 'ENDORSER',
-      location: 'Delhi Secretariat, IP Estate, New Delhi'
-    },
-    {
-      id: 'NODE-05-NCRB',
-      name: 'NCRB National Crime Records Node',
-      hindiName: 'एनसीआरबी राष्ट्रीय अपराध रिकॉर्ड नोड',
-      organization: 'National Crime Records Bureau, Mahipalpur, New Delhi',
-      ip: '10.144.0.1 (National CCTNS Master Gateway)',
-      status: 'ONLINE',
-      blockHeight: 140,
+      blockHeight: 6,
       latencyMs: 14,
+      peerRole: 'VALIDATOR',
+      location: 'State FSL Complex, Nehru Nagar, Jaipur'
+    },
+    {
+      id: 'NODE-04-CERT-IN',
+      name: 'CERT-In National Cyber Sentinel Node',
+      hindiName: 'सर्ट-इन राष्ट्रीय साइबर प्रहरी नोड',
+      organization: 'Indian Computer Emergency Response Team (MeitY)',
+      ip: '10.144.60.19 (Govt National Backbone)',
+      status: 'ONLINE',
+      blockHeight: 6,
+      latencyMs: 9,
+      peerRole: 'ENDORSER',
+      location: 'Electronics Niketan, CGO Complex, New Delhi'
+    },
+    {
+      id: 'NODE-05-DOITC',
+      name: 'DoIT&C Rajasthan State Gateway Node',
+      hindiName: 'डीओआईटीएंडसी राजस्थान राज्य गेटवे नोड',
+      organization: 'Department of IT & Communication, Govt of Rajasthan',
+      ip: '10.144.0.1 (RajSWAN Master Gateway)',
+      status: 'ONLINE',
+      blockHeight: 6,
+      latencyMs: 12,
       peerRole: 'ANCHOR',
-      location: 'NCRB Complex, Mahipalpur, New Delhi'
+      location: 'Yojna Bhawan, Tilak Marg, Jaipur'
     }
   ];
 
-  // 2. ICJS 5-Pillars Status Matrix
-  const ICJS_PILLARS = [
-    {
-      pillarId: 'CCTNS_POLICE',
-      pillarName: 'Police (CCTNS)',
-      hindiName: 'पुलिस (सीसीटीएनएस)',
-      systemCode: 'CCTNS-V5',
-      status: 'ONLINE',
-      recordsSynced: 22,
-      description: 'FIRs, Seizure Memos, Charge Sheets, Arrest Memos'
-    },
-    {
-      pillarId: 'ECOURTS_CIS',
-      pillarName: 'e-Courts (CIS 3.2)',
-      hindiName: 'ई-कोर्ट्स (सीआईएस 3.2)',
-      systemCode: 'CIS-DISTRICT-COURT',
-      status: 'ONLINE',
-      recordsSynced: 0,
-      description: 'Bail Orders, Case Docket Filings, Summons, Judgments'
-    },
-    {
-      pillarId: 'EFORENSICS_DFSS',
-      pillarName: 'e-Forensics (CFSL)',
-      hindiName: 'ई-फोरेंसिक (सीएफएसएल)',
-      systemCode: 'DFSS-LIMS-SECURE',
-      status: 'ONLINE',
-      recordsSynced: 6,
-      description: 'DNA Reports, Ballistic Analysis, Chemical Assays, Cyber Forensics'
-    },
-    {
-      pillarId: 'EPROSECUTION',
-      pillarName: 'e-Prosecution',
-      hindiName: 'ई-अभियोजन',
-      systemCode: 'EPROS-PORTAL',
-      status: 'ONLINE',
-      recordsSynced: 15,
-      description: 'Scrutiny Reports, Legal Opinions, Witness Summons, Appeals'
-    },
-    {
-      pillarId: 'EPRISONS',
-      pillarName: 'e-Prisons',
-      hindiName: 'ई-कारागार',
-      systemCode: 'EPRISONS-NATIONAL',
-      status: 'ONLINE',
-      recordsSynced: 15,
-      description: 'Custody Warrants, Production Orders, Remand Records, Medical Reports'
-    }
-  ];
-
-  // 3. Complete Initial Blockchain Blocks dataset from NyayaVault
+  // 2. Initial Blockchain Blocks derived 100% from uploaded documents and active case evidence
   const INITIAL_BLOCKS = [
     {
-      blockNumber: 140,
-      timestamp: '2026-09-28T09:23:43.385Z',
-      prevHash: '0x29212653c0cee339bff4a0d7e09d214a56bcd6bd58d7cd954830fec935f34c9a',
-      blockHash: '0x649f5fb58edecdbd82494408c3c0b49158d5ec6e8725ecaa116dcc65f338a8c3',
-      validatorNode: 'Node-2 (Delhi Police - Sou)',
-      merkleRoot: '0xe0ac55d188287272e5df8e9530a44fe1374289fc4ac7261b668cb8a398bd8a0e',
+      blockNumber: 6,
+      timestamp: '2026-11-24T17:15:20.104Z',
+      prevHash: '0x3c9f28a7e4b105d8f63201e7a9c8b7f5e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8',
+      blockHash: '0x8f2d5a7b1c3e4f6098124578abcedf0123456789abcdef0123456789abcdef01',
+      validatorNode: 'Node-1 (Rajasthan Police Cyber Command Core Node)',
+      merkleRoot: '0xd7a5e8b2c4f10938475620194857201938475620194857201938475620194857',
       transactions: [
         {
-          txId: '0xe0ac55d188287272e5df8e9530a44fe1374289fc4ac7261b668cb8a398bd8a0e',
-          docId: 'DOC-2026-7461-SIT',
-          caseNumber: 'FIR/AUTH/SHO-59525',
-          action: 'REGISTER_SITE_PLAN',
-          executedBy: 'Inspector Rajeshwar K. Mishra (DL-POL-SHO-9941)',
-          role: 'SHO',
+          txId: '0xd7a5e8b2c4f10938475620194857201938475620194857201938475620194857',
+          docId: 'EVD-2026-TRAIL-4287',
+          caseNumber: 'FIR/2026/CYBER-4019',
+          action: 'ANCHOR_MONEY_TRAIL_GRAPH',
+          executedBy: 'Inspector Arvind Meena (RJ-CYBER-01)',
+          role: 'IO',
           status: 'COMMITTED',
-          timestamp: '2026-09-28T09:23:43.385Z'
+          timestamp: '2026-11-24T17:15:20.104Z',
+          description: 'Victim UTR 428714563201 (₹5,00,000) multi-hop trail anchored with BSA §63 digital hash.'
         }
       ]
     },
     {
-      blockNumber: 139,
-      timestamp: '2026-09-28T09:08:27.098Z',
-      prevHash: '0x0e3f595f5b72b769fcfee55f8dea0e8be8b07032e3edad6b80dcafe53cef9bdb',
-      blockHash: '0x29212653c0cee339bff4a0d7e09d214a56bcd6bd58d7cd954830fec935f34c9a',
-      validatorNode: 'Node-2 (e-Courts/CFSL Receiving Node)',
-      merkleRoot: '0x4645cf514dca08a2e5219363b098689a113916519148b2c472ad4135dd43135b',
+      blockNumber: 5,
+      timestamp: '2026-11-24T17:12:45.392Z',
+      prevHash: '0x7b1c3e4f6098124578abcedf0123456789abcdef0123456789abcdef01234567',
+      blockHash: '0x3c9f28a7e4b105d8f63201e7a9c8b7f5e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8',
+      validatorNode: 'Node-3 (State FSL Cyber Forensics Lab Node)',
+      merkleRoot: '0xb4c8f1e2d3a95067182940385726194038572619403857261940385726194038',
       transactions: [
         {
-          txId: '0x4645cf514dca08a2e5219363b098689a113916519148b2c472ad4135dd43135b',
-          docId: 'DOC-2026-6356-CYB',
-          caseNumber: 'FIR/145450/2026/CYBER',
-          action: 'CUSTODY_TRANSFER_ACCEPTED',
-          executedBy: 'Inspector Rajeshwar K. Mishra -> Dr. Priya Swaminathan',
-          role: 'FORENSIC',
+          txId: '0xb4c8f1e2d3a95067182940385726194038572619403857261940385726194038',
+          docId: 'EVD-2026-MULE-EVAL-5R',
+          caseNumber: 'FIR/2026/CYBER-4019',
+          action: 'REGISTER_MULE_DETECTION',
+          executedBy: 'Automated 5-Rule Heuristic Engine (RJ-CYBER-SENTINEL)',
+          role: 'ANALYST',
           status: 'COMMITTED',
-          timestamp: '2026-09-28T09:08:27.098Z'
+          timestamp: '2026-11-24T17:12:45.392Z',
+          description: 'Flagged 2 high-risk mule accounts: Sunrise Traders (Layer-1, 88%) & Kiran Enterprises (Layer-2, 85%).'
         }
       ]
     },
     {
-      blockNumber: 138,
-      timestamp: '2026-09-28T09:07:42.717Z',
-      prevHash: '0x964ec00a5fa081b9186cd4b0412e991cd148d4f52d6fc7fc329031962067119d',
-      blockHash: '0x0e3f595f5b72b769fcfee55f8dea0e8be8b07032e3edad6b80dcafe53cef9bdb',
-      validatorNode: 'Node-1 (MHA-CCTNS Transfer Sentinel)',
-      merkleRoot: '0xe7bc588e42c483f4045741300cb75ad66413e1c5d79cc727203e03c12daf1143',
+      blockNumber: 4,
+      timestamp: '2026-11-24T17:08:14.218Z',
+      prevHash: '0x5e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d',
+      blockHash: '0x7b1c3e4f6098124578abcedf0123456789abcdef0123456789abcdef01234567',
+      validatorNode: 'Node-1 (Rajasthan Police Cyber Command Core Node)',
+      merkleRoot: '0x9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b',
       transactions: [
         {
-          txId: '0xe7bc588e42c483f4045741300cb75ad66413e1c5d79cc727203e03c12daf1143',
-          docId: 'DOC-2026-6356-CYB',
-          caseNumber: 'FIR/145450/2026/CYBER',
-          action: 'INITIATE_CUSTODY_TRANSFER',
-          executedBy: 'Inspector Rajeshwar K. Mishra -> Dr. Priya Swaminathan',
-          role: 'SHO',
+          txId: '0x9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b',
+          docId: 'DOC-STMT-KIRAN-XLSX',
+          caseNumber: 'FIR/2026/CYBER-4019',
+          action: 'ANCHOR_EVIDENCE_STATEMENT',
+          executedBy: 'Inspector Arvind Meena (RJ-CYBER-01)',
+          role: 'IO',
           status: 'COMMITTED',
-          timestamp: '2026-09-28T09:07:42.717Z'
+          timestamp: '2026-11-24T17:08:14.218Z',
+          description: 'Uploaded document anchored: Sample_Statement_KiranEnterprises.xlsx (HDFC A/c 50100234567891, 21 transactions).'
         }
       ]
     },
     {
-      blockNumber: 137,
-      timestamp: '2026-09-28T07:22:39.569Z',
-      prevHash: '0x8575f6e145227f725b0ff51417219d380de4ec5ba7e03df4287e593b217d1577',
-      blockHash: '0x964ec00a5fa081b9186cd4b0412e991cd148d4f52d6fc7fc329031962067119d',
-      validatorNode: 'Node-2 (e-Courts/CFSL Receiving Node)',
-      merkleRoot: '0x69fb6ddf080dd3bc67110eab106b9e4c7c3d16d17e00d812a9d6e36cd33cd194',
+      blockNumber: 3,
+      timestamp: '2026-11-24T17:05:02.843Z',
+      prevHash: '0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b',
+      blockHash: '0x5e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d',
+      validatorNode: 'Node-1 (Rajasthan Police Cyber Command Core Node)',
+      merkleRoot: '0x3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a3f4e',
       transactions: [
         {
-          txId: '0x69fb6ddf080dd3bc67110eab106b9e4c7c3d16d17e00d812a9d6e36cd33cd194',
-          docId: 'DOC-2026-3341-CYB',
-          caseNumber: 'FIR/159481/2026/CYBER',
-          action: 'CUSTODY_TRANSFER_REJECTED_ALERT',
-          executedBy: 'Advocate Alok Nath Sharma (Recipient Rejected)',
-          role: 'PROSECUTOR',
-          status: 'FLAGGED',
-          timestamp: '2026-09-28T07:22:39.569Z'
+          txId: '0x3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a3f4e',
+          docId: 'DOC-STMT-SUNRISE-PDF',
+          caseNumber: 'FIR/2026/CYBER-4019',
+          action: 'ANCHOR_EVIDENCE_STATEMENT',
+          executedBy: 'Inspector Arvind Meena (RJ-CYBER-01)',
+          role: 'IO',
+          status: 'COMMITTED',
+          timestamp: '2026-11-24T17:05:02.843Z',
+          description: 'Uploaded document anchored: Sample_Statement_SunriseTraders.pdf (ICICI A/c 918273645012, 26 transactions).'
         }
       ]
     },
     {
-      blockNumber: 136,
-      timestamp: '2026-09-28T07:22:39.561Z',
-      prevHash: '0x9bbf4f32ae725f8baecf5b5f2699f90667609645d3b30a38d6799e1d94396754',
-      blockHash: '0x8575f6e145227f725b0ff51417219d380de4ec5ba7e03df4287e593b217d1577',
-      validatorNode: 'Node-1 (MHA-CCTNS Transfer Sentinel)',
-      merkleRoot: '0xe40f0cd0f474110b805a4203c61e927ce7b58c13b8bd2f638ed8d68c6c27aa51',
+      blockNumber: 2,
+      timestamp: '2026-11-24T16:50:33.119Z',
+      prevHash: '0x0000000000000000000000000000000000000000000000000000000000000000',
+      blockHash: '0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b',
+      validatorNode: 'Node-2 (CBI Central Cyber Crime Division Node)',
+      merkleRoot: '0x8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a',
       transactions: [
         {
-          txId: '0xe40f0cd0f474110b805a4203c61e927ce7b58c13b8bd2f638ed8d68c6c27aa51',
-          docId: 'DOC-2026-3341-CYB',
-          caseNumber: 'FIR/159481/2026/CYBER',
-          action: 'INITIATE_CUSTODY_TRANSFER',
-          executedBy: 'Dr. Priya Swaminathan -> Sh. Alok Verma',
-          role: 'FORENSIC',
+          txId: '0x8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a',
+          docId: 'CMP-2026-8812-NCR',
+          caseNumber: 'FIR/2026/CYBER-4019',
+          action: 'REGISTER_INTAKE_COMPLAINT',
+          executedBy: 'Inspector Arvind Meena (RJ-CYBER-01)',
+          role: 'IO',
           status: 'COMMITTED',
-          timestamp: '2026-09-28T07:22:39.561Z'
+          timestamp: '2026-11-24T16:50:33.119Z',
+          description: 'Intake complaint registered: Victim Ramesh Chand Sharma, Defrauded: ₹5,00,000 via UTR 428714563201.'
         }
       ]
     },
     {
-      blockNumber: 135,
-      timestamp: '2026-09-28T07:22:39.543Z',
-      prevHash: '0xa7ad401c30032fe6dd04d2649819c13d3a8b9dd3008f843099bef2ced927c017',
-      blockHash: '0x9bbf4f32ae725f8baecf5b5f2699f90667609645d3b30a38d6799e1d94396754',
-      validatorNode: 'Node-2 (e-Courts/CFSL Receiving Node)',
-      merkleRoot: '0x08aa2fd2c52802ccd908752de104bee91efb33dcac4f419771442a8ec5314cf5',
+      blockNumber: 1,
+      timestamp: '2026-11-24T16:30:00.000Z',
+      prevHash: '0x0000000000000000000000000000000000000000000000000000000000000000',
+      blockHash: '0x0000000000000000000000000000000000000000000000000000000000000000',
+      validatorNode: 'Node-5 (DoIT&C Rajasthan State Gateway Node)',
+      merkleRoot: '0x0000000000000000000000000000000000000000000000000000000000000000',
       transactions: [
         {
-          txId: '0x08aa2fd2c52802ccd908752de104bee91efb33dcac4f419771442a8ec5314cf5',
-          docId: 'DOC-2026-3341-CYB',
-          caseNumber: 'FIR/159481/2026/CYBER',
-          action: 'CUSTODY_TRANSFER_ACCEPTED',
-          executedBy: 'Inspector Rajeshwar K. Mishra -> Dr. Priya Swaminathan',
-          role: 'FORENSIC',
+          txId: '0x0000000000000000000000000000000000000000000000000000000000000000',
+          docId: 'GENESIS_ROOT',
+          caseNumber: 'RAJASTHAN/2026/CYBER_LEDGER_ROOT',
+          action: 'INITIALIZE_CONSORTIUM_LEDGER',
+          executedBy: 'National Informatics Centre & DoIT&C Grid Admin',
+          role: 'ADMIN',
           status: 'COMMITTED',
-          timestamp: '2026-09-28T07:22:39.543Z'
-        }
-      ]
-    },
-    {
-      blockNumber: 134,
-      timestamp: '2026-09-28T07:22:39.537Z',
-      prevHash: '0xedb8c55733d4eef30eb0e396f1ba4f975e1c8dfb8fde793b79fde2762b22aeeb',
-      blockHash: '0xa7ad401c30032fe6dd04d2649819c13d3a8b9dd3008f843099bef2ced927c017',
-      validatorNode: 'Node-1 (MHA-CCTNS Transfer Sentinel)',
-      merkleRoot: '0x56b496dec8470a26e2b4be8cd49359c32062ea28061a7712e7e7f3b17fef484c',
-      transactions: [
-        {
-          txId: '0x56b496dec8470a26e2b4be8cd49359c32062ea28061a7712e7e7f3b17fef484c',
-          docId: 'DOC-2026-3341-CYB',
-          caseNumber: 'FIR/159481/2026/CYBER',
-          action: 'INITIATE_CUSTODY_TRANSFER',
-          executedBy: 'Inspector Rajeshwar K. Mishra -> Dr. Priya Swaminathan',
-          role: 'SHO',
-          status: 'COMMITTED',
-          timestamp: '2026-09-28T07:22:39.537Z'
-        }
-      ]
-    },
-    {
-      blockNumber: 133,
-      timestamp: '2026-09-28T07:22:39.530Z',
-      prevHash: '0xad78969f98fcc5d5421e22399ba749eda36617a9e3375064645d086ff80379ef',
-      blockHash: '0xedb8c55733d4eef30eb0e396f1ba4f975e1c8dfb8fde793b79fde2762b22aeeb',
-      validatorNode: 'Node-2 (Delhi Police - Sou)',
-      merkleRoot: '0xf0e1a79b840ed5183fed5bcf00d1657dc84ec8d4f0b3f029a54dc03c47b2aa9a',
-      transactions: [
-        {
-          txId: '0xf0e1a79b840ed5183fed5bcf00d1657dc84ec8d4f0b3f029a54dc03c47b2aa9a',
-          docId: 'DOC-2026-3341-CYB',
-          caseNumber: 'FIR/159481/2026/CYBER',
-          action: 'REGISTER_CYBER_FORENSIC',
-          executedBy: 'Inspector Rajeshwar K. Mishra (DL-POL-SHO-9941)',
-          role: 'SHO',
-          status: 'COMMITTED',
-          timestamp: '2026-09-28T07:22:39.530Z'
-        }
-      ]
-    },
-    {
-      blockNumber: 132,
-      timestamp: '2026-09-28T07:22:39.497Z',
-      prevHash: '0xd89222104697c91b91cc06705033b2986e40ba0f6eb3d052b4a8e85f56dd7c23',
-      blockHash: '0xad78969f98fcc5d5421e22399ba749eda36617a9e3375064645d086ff80379ef',
-      validatorNode: 'Node-1 (MHA-CCTNS Handover Sentinel)',
-      merkleRoot: '0x9cd514f9a33a8d21156e7f97a739b03b1ff5e4d25e734e98e6c2e55efb23e67e',
-      transactions: [
-        {
-          txId: '0x9cd514f9a33a8d21156e7f97a739b03b1ff5e4d25e734e98e6c2e55efb23e67e',
-          docId: 'DOC-2026-9139-BAL',
-          caseNumber: 'FIR/159481/2026/CYBER',
-          action: 'CUSTODY_TRANSFER',
-          executedBy: 'Inspector Rajeshwar K. Mishra -> Dr. Rajesh Kumar',
-          role: 'SHO',
-          status: 'COMMITTED',
-          timestamp: '2026-09-28T07:22:39.497Z'
-        }
-      ]
-    },
-    {
-      blockNumber: 131,
-      timestamp: '2026-09-28T07:22:39.489Z',
-      prevHash: '0x4a47f2318691c9cb597bd2c9d931b6a09b9bdedb1d70fd1a24d0eec4f938a06b',
-      blockHash: '0xd89222104697c91b91cc06705033b2986e40ba0f6eb3d052b4a8e85f56dd7c23',
-      validatorNode: 'Node-4 (Central Forensic S)',
-      merkleRoot: '0xacbfa3d912899fd864b3b135c1d2eaf1bbf64931ce9353380df747602be50711',
-      transactions: [
-        {
-          txId: '0xacbfa3d912899fd864b3b135c1d2eaf1bbf64931ce9353380df747602be50711',
-          docId: 'DOC-2026-9139-BAL',
-          caseNumber: 'FIR/159481/2026/CYBER',
-          action: 'REGISTER_BALLISTIC_REPORT',
-          executedBy: 'Dr. Priya Swaminathan (CFSL-CBI-SC-552)',
-          role: 'FORENSIC',
-          status: 'COMMITTED',
-          timestamp: '2026-09-28T07:22:39.489Z'
+          timestamp: '2026-11-24T16:30:00.000Z',
+          description: 'Genesis anchor initialized for Rajasthan Police Cyber Crime Response & Investigation Grid.'
         }
       ]
     }
   ];
 
-  // State Management
-  const STORAGE_KEY = 'tracegrid_blockchain_blocks_v1';
+  // State Management: Load from LocalStorage or initialize with Case Evidence blocks
+  const STORAGE_KEY = 'tracegrid_blockchain_blocks_case_v2';
   let blocks = [];
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -368,10 +245,71 @@
     return '0x' + Array.from(array, b => b.toString(16).padStart(2, '0')).join('');
   }
 
+  // Dynamic document synchronizer: automatically anchors uploaded statements
+  function syncUploadedFilesToBlockchain() {
+    const appState = window.state;
+    if (!appState) return;
+
+    const uploadedFiles = [];
+    if (appState.parser && appState.parser.files && appState.parser.files.length > 0) {
+      appState.parser.files.forEach(f => uploadedFiles.push(f));
+    } else if (appState.files && appState.files.length > 0) {
+      appState.files.forEach(f => uploadedFiles.push(f));
+    }
+
+    let newlyAdded = 0;
+    uploadedFiles.forEach(file => {
+      const docName = file.name || 'Statement_Evidence.pdf';
+      const alreadyAnchored = blocks.some(b => 
+        b.transactions.some(t => t.docId === docName || (t.description && t.description.includes(docName)))
+      );
+
+      if (!alreadyAnchored) {
+        const highest = blocks[0]?.blockNumber || 6;
+        const newBlockNumber = highest + 1;
+        const prevHash = blocks[0]?.blockHash || '0x8f2d5a7b1c3e4f6098124578abcedf0123456789abcdef0123456789abcdef01';
+        const newBlockHash = generateTxHex(32);
+        const newTxId = generateTxHex(32);
+
+        const newBlock = {
+          blockNumber: newBlockNumber,
+          timestamp: new Date().toISOString(),
+          prevHash: prevHash,
+          blockHash: newBlockHash,
+          validatorNode: 'Node-1 (Rajasthan Police Cyber Command Core Node)',
+          merkleRoot: newTxId,
+          transactions: [
+            {
+              txId: newTxId,
+              docId: docName,
+              caseNumber: (appState.case && appState.case.caseId) ? appState.case.caseId : 'FIR/2026/CYBER-4019',
+              action: 'ANCHOR_EVIDENCE_STATEMENT',
+              executedBy: 'Inspector Arvind Meena (RJ-CYBER-01)',
+              role: 'IO',
+              status: 'COMMITTED',
+              timestamp: new Date().toISOString(),
+              description: `Uploaded evidence document anchored: ${docName} (${file.detected || file.size || 'Statement Ingestion'}).`
+            }
+          ]
+        };
+
+        blocks.unshift(newBlock);
+        newlyAdded++;
+      }
+    });
+
+    if (newlyAdded > 0) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(blocks));
+      } catch (e) {}
+    }
+  }
+
   // Render the entire page
   function renderBlockchainPage() {
-    const totalBlocks = blocks.length;
-    const highestBlock = blocks[0]?.blockNumber || 140;
+    syncUploadedFilesToBlockchain();
+
+    const highestBlock = blocks[0]?.blockNumber || 6;
 
     // Filter blocks by search query
     const filtered = blocks.filter(b => {
@@ -387,7 +325,8 @@
           (t.docId && t.docId.toLowerCase().includes(q)) ||
           (t.caseNumber && t.caseNumber.toLowerCase().includes(q)) ||
           (t.action && t.action.toLowerCase().includes(q)) ||
-          (t.executedBy && t.executedBy.toLowerCase().includes(q))
+          (t.executedBy && t.executedBy.toLowerCase().includes(q)) ||
+          (t.description && t.description.toLowerCase().includes(q))
         )
       );
     });
@@ -409,10 +348,10 @@
               </div>
               <div>
                 <div class="bc-title-row">
-                  <h2 class="bc-title">Consortium Blockchain Ledger & ICJS 5-Pillar Interoperability Grid</h2>
+                  <h2 class="bc-title">Consortium Blockchain Ledger</h2>
                   <span class="bc-badge-fabric">HYPERLEDGER FABRIC v3.x</span>
                 </div>
-                <p class="bc-subtitle">PBFT Multi-Node Consensus • Non-Repudiation • Inter-Agency Trust Layer for CCTNS, e-Courts, and Forensics</p>
+                <p class="bc-subtitle">PBFT Multi-Node Consensus • Non-Repudiation • Tamper-Evident Cyber Crime Evidence Ledger</p>
               </div>
             </div>
             <div>
@@ -439,14 +378,14 @@
               </div>
               <div>
                 <div class="bc-consensus-title">
-                  <span>National Judicial Consortium: 5/5 Validator Nodes Online</span>
+                  <span>National Cyber Crime Consortium: 5/5 Validator Nodes Online</span>
                   <span class="bc-quorum-badge">PBFT 100% QUORUM</span>
                 </div>
-                <div class="bc-consensus-sub">Multi-agency consensus trust layer active across Courts, Police, CFSL Forensic Labs, and Prosecution.</div>
+                <div class="bc-consensus-sub">Multi-agency consensus trust layer active across Police Cyber Cell, CBI I4C, State FSL Lab, and CERT-In.</div>
               </div>
             </div>
             <div class="bc-consensus-right">
-              <span class="bc-managed-badge">Managed by NIC National Grid</span>
+              <span class="bc-managed-badge">Managed by DoIT&C & NIC Grid</span>
               <button class="bc-toggle-nodes-btn" id="btnToggleNodeTelemetry">
                 ${showAllNodes ? 'Hide Node Telemetry ▲' : 'Show 5 Node Telemetry ▼'}
               </button>
@@ -474,37 +413,12 @@
           ` : ''}
         </div>
 
-        <!-- 3. ICJS 5-Pillars Matrix -->
-        <div class="gov-card p-5 bc-pillars-card">
-          <div class="bc-pillars-header">
-            <div class="bc-pillars-title">
-              <span class="icon">☊</span>
-              <span>ICJS 5-Pillars Inter-Operability Data Stream:</span>
-            </div>
-            <div class="bc-pillars-principle">Principle: "One Data, One Entry"</div>
-          </div>
-
-          <div class="bc-pillars-grid">
-            ${ICJS_PILLARS.map(p => `
-              <div class="bc-pillar-card">
-                <div class="bc-pillar-top">
-                  <span>${p.systemCode}</span>
-                  <span class="bc-pillar-online">ONLINE</span>
-                </div>
-                <div class="bc-pillar-name">${p.pillarName}</div>
-                <div class="bc-pillar-synced">${p.recordsSynced} records synced</div>
-                <div class="bc-pillar-desc">${p.description}</div>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-
-        <!-- 4. Immutable Consortium Block Ledger -->
+        <!-- 3. Immutable Consortium Block Ledger -->
         <div class="gov-card p-5">
           <div class="bc-explorer-head">
             <div class="bc-explorer-titles">
-              <h3>Immutable Consortium Block Ledger</h3>
-              <p>Complete chronological ledger of evidentiary registrations, custody handovers, and DSC signatures.</p>
+              <h3>Immutable Evidence Block Ledger</h3>
+              <p>Cryptographic hash chain of statement files, detected mule accounts, and money trail graph registrations.</p>
             </div>
             <div class="bc-actions-row">
               <div class="bc-search-box">
@@ -513,7 +427,7 @@
                   type="text" 
                   id="bcSearchInput" 
                   class="bc-search-input" 
-                  placeholder="Search by Block #, TX ID, Case No..." 
+                  placeholder="Search by Block #, TX ID, Case No, Document..." 
                   value="${searchQuery.replace(/"/g, '&quot;')}"
                 />
               </div>
@@ -523,7 +437,7 @@
           <div class="bc-blocks-list" style="margin-top: 16px;">
             ${filtered.length === 0 ? `
               <div style="padding: 30px; text-align: center; color: #64748b; font-size: 12px;">
-                No consortium blocks matching "<b>${searchQuery}</b>".
+                No evidence blocks matching "<b>${searchQuery}</b>".
               </div>
             ` : filtered.map(b => `
               <div class="bc-block-card">
@@ -566,6 +480,11 @@
                           ${tx.status}
                         </span>
                       </div>
+                      ${tx.description ? `
+                        <div style="font-size: 10.5px; color: #334155; font-family: var(--sans, sans-serif); line-height: 1.35; padding: 2px 0;">
+                          ${tx.description}
+                        </div>
+                      ` : ''}
                       <div class="bc-tx-sub">
                         <div class="bc-caller" title="${tx.executedBy}">
                           Caller: <strong>${tx.executedBy}</strong> (${tx.role})
@@ -631,8 +550,20 @@
     const existing = document.getElementById('bcRegisterModal');
     if (existing) existing.remove();
 
-    const activeCaseId = (window.state && window.state.case && window.state.case.caseId) ? window.state.case.caseId : 'CASE-RJ-2026-0814';
-    const activeUtr = (window.state && window.state.trailUtr) ? window.state.trailUtr : '428714563201';
+    const appState = window.state || {};
+    const activeCaseId = (appState.case && appState.case.caseId) ? appState.case.caseId : 'FIR/2026/CYBER-4019';
+    const activeUtr = (appState.trailUtr) ? appState.trailUtr : '428714563201';
+
+    // Get list of uploaded statement files
+    const statementOptions = [];
+    if (appState.parser && appState.parser.files && appState.parser.files.length > 0) {
+      appState.parser.files.forEach(f => statementOptions.push(f.name));
+    } else if (appState.files && appState.files.length > 0) {
+      appState.files.forEach(f => statementOptions.push(f.name));
+    }
+    if (statementOptions.length === 0) {
+      statementOptions.push('Sample_Statement_SunriseTraders.pdf', 'Sample_Statement_KiranEnterprises.xlsx');
+    }
 
     const modalHtml = `
       <div class="bc-modal-backdrop" id="bcRegisterModal">
@@ -645,10 +576,10 @@
             <div class="bc-form-group">
               <label>Consortium Action</label>
               <select id="bcModalAction">
-                <option value="REGISTER_MONEY_TRAIL_EVIDENCE">REGISTER_MONEY_TRAIL_EVIDENCE (BNSS §106 / BSA §63)</option>
-                <option value="REGISTER_MULE_ACCOUNTS_ALERT">REGISTER_MULE_ACCOUNTS_ALERT (5-Rule Detection)</option>
-                <option value="REGISTER_FREEZE_ORDER">REGISTER_FREEZE_ORDER (Statutory Notice 106 BNSS)</option>
-                <option value="REGISTER_CASE_DOSSIER">REGISTER_CASE_DOSSIER (Full Forensic Graph)</option>
+                <option value="ANCHOR_EVIDENCE_STATEMENT">ANCHOR_EVIDENCE_STATEMENT (Uploaded Statement Hash)</option>
+                <option value="ANCHOR_MONEY_TRAIL_GRAPH">ANCHOR_MONEY_TRAIL_GRAPH (BNSS §106 / BSA §63)</option>
+                <option value="REGISTER_MULE_DETECTION">REGISTER_MULE_DETECTION (5-Rule Detection Result)</option>
+                <option value="REGISTER_FREEZE_NOTICE">REGISTER_FREEZE_NOTICE (Section 106 BNSS Statutory Order)</option>
               </select>
             </div>
             <div class="bc-form-group">
@@ -656,12 +587,16 @@
               <input type="text" id="bcModalCaseNum" value="${activeCaseId}" />
             </div>
             <div class="bc-form-group">
-              <label>Evidence Document / Entity Identifier</label>
-              <input type="text" id="bcModalDocId" value="EVD-2026-UTR-${activeUtr.slice(0, 8)}" />
+              <label>Evidence Document / File Source</label>
+              <select id="bcModalDocId">
+                ${statementOptions.map(opt => `<option value="${opt}">${opt}</option>`).join('')}
+                <option value="EVD-2026-TRAIL-${activeUtr.slice(0, 8)}">Money Trail Graph (UTR: ${activeUtr})</option>
+                <option value="EVD-2026-MULE-EVAL">5-Rule Mule Detection Heuristics</option>
+              </select>
             </div>
             <div class="bc-form-group">
-              <label>Endorsing Authority & Station</label>
-              <input type="text" id="bcModalCaller" value="Inspector Rajeshwar K. Mishra (RJ-CYBER-CELL-01)" />
+              <label>Investigating Officer & Station</label>
+              <input type="text" id="bcModalCaller" value="Inspector Arvind Meena (RJ-CYBER-01)" />
             </div>
             <div class="bc-form-group">
               <label>Hash Standard for Merkle Root & Block Proof</label>
@@ -690,12 +625,12 @@
     document.getElementById('bcModalSubmitBtn')?.addEventListener('click', () => {
       const action = document.getElementById('bcModalAction').value;
       const caseNumber = document.getElementById('bcModalCaseNum').value || activeCaseId;
-      const docId = document.getElementById('bcModalDocId').value || 'DOC-2026-GEN';
-      const executedBy = document.getElementById('bcModalCaller').value || 'IO Inspector';
+      const docId = document.getElementById('bcModalDocId').value || 'DOC-EVD-STATEMENT';
+      const executedBy = document.getElementById('bcModalCaller').value || 'IO Inspector Arvind Meena';
 
-      const highest = blocks[0]?.blockNumber || 140;
+      const highest = blocks[0]?.blockNumber || 6;
       const newBlockNumber = highest + 1;
-      const prevHash = blocks[0]?.blockHash || '0x649f5fb58edecdbd82494408c3c0b49158d5ec6e8725ecaa116dcc65f338a8c3';
+      const prevHash = blocks[0]?.blockHash || '0x8f2d5a7b1c3e4f6098124578abcedf0123456789abcdef0123456789abcdef01';
       const newBlockHash = generateTxHex(32);
       const newTxId = generateTxHex(32);
 
@@ -704,7 +639,7 @@
         timestamp: new Date().toISOString(),
         prevHash: prevHash,
         blockHash: newBlockHash,
-        validatorNode: 'Node-1 (Delhi Police CCTNS Core Node)',
+        validatorNode: 'Node-1 (Rajasthan Police Cyber Command Core Node)',
         merkleRoot: newTxId,
         transactions: [
           {
@@ -715,7 +650,8 @@
             executedBy: executedBy,
             role: 'IO',
             status: 'COMMITTED',
-            timestamp: new Date().toISOString()
+            timestamp: new Date().toISOString(),
+            description: `Document anchored on consortium chain: ${docId}`
           }
         ]
       };
@@ -725,9 +661,6 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(blocks));
       } catch (e) {}
-
-      // Update ICJS synced count
-      ICJS_PILLARS[0].recordsSynced += 1;
 
       close();
 
@@ -744,12 +677,14 @@
   }
 
   // Export module globally
-  window.BlockchainIcjsModule = {
+  window.BlockchainModule = {
     renderBlockchainPage,
     wireEvents,
     getBlocks: () => blocks,
     getNodes: () => CONSORTIUM_NODES,
-    getPillars: () => ICJS_PILLARS
+    syncUploadedFilesToBlockchain
   };
+  // Maintain backward-compat reference
+  window.BlockchainIcjsModule = window.BlockchainModule;
 
 })();

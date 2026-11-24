@@ -1,6 +1,6 @@
 /* =========================================================================
-   Consortium Blockchain Ledger & ICJS 5-Pillar Interoperability Grid
-   Replicated from NyayaVault e-Sakshya 2.8 (Hyperledger Fabric v3.x / PBFT)
+   Consortium Blockchain Ledger
+   (Hyperledger Fabric v3.x / PBFT Multi-Node Consensus)
    ========================================================================= */
 
 .blockchain-view {
@@ -245,100 +245,7 @@
   gap: 2px;
 }
 
-/* 3. ICJS 5-Pillars Matrix */
-.bc-pillars-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.bc-pillars-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.bc-pillars-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.bc-pillars-title span.icon {
-  color: #0e7490;
-  font-size: 14px;
-}
-
-.bc-pillars-principle {
-  font-family: var(--mono, 'DM Mono', monospace);
-  font-size: 10.5px;
-  color: #64748b;
-  font-weight: 500;
-}
-
-.bc-pillars-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 10px;
-}
-
-@media (max-width: 1024px) {
-  .bc-pillars-grid { grid-template-columns: repeat(2, 1fr); }
-}
-@media (max-width: 600px) {
-  .bc-pillars-grid { grid-template-columns: 1fr; }
-}
-
-.bc-pillar-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  padding: 11px 13px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.bc-pillar-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-family: var(--mono, 'DM Mono', monospace);
-  font-size: 10px;
-  font-weight: 700;
-  color: #0B3B60;
-}
-
-.bc-pillar-online {
-  color: #047857;
-  font-weight: 700;
-}
-
-.bc-pillar-name {
-  font-size: 12px;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.bc-pillar-synced {
-  font-family: var(--mono, 'DM Mono', monospace);
-  font-size: 11px;
-  font-weight: 600;
-  color: #334155;
-  margin-top: 2px;
-}
-
-.bc-pillar-desc {
-  font-size: 9.5px;
-  color: #64748b;
-  margin-top: 2px;
-  line-height: 1.25;
-}
-
-/* 4. Blocks Explorer Section */
+/* 3. Blocks Explorer Section */
 .bc-explorer-head {
   display: flex;
   justify-content: space-between;
