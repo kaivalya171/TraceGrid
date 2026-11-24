@@ -6,3 +6,8 @@ dist-ssr
 .env.*.local
 .DS_Store
 *.tsbuildinfo
+.venv/
+__pycache__/
+*.pyc
+*.log
+backend/tracegrid.sqlite3
