@@ -312,10 +312,6 @@ export const LoginView: React.FC = () => {
                           {p.role === 'sho' && '👮 '}
                           {p.role === 'io' && '🔍 '}
                           {p.role === 'duty_officer' && '📝 '}
-                          {p.role === 'forensic' && '🔬 '}
-                          {p.role === 'prosecutor' && '⚖️ '}
-                          {p.role === 'judge' && '🏛️ '}
-                          {p.role === 'citizen' && '🌐 '}
                           {language === 'hi' ? p.hindiRoleName : p.roleName} ({p.ssoId})
                         </option>
                       ))}
