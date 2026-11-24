@@ -102,8 +102,7 @@ export const LoginView: React.FC = () => {
         isCitizen ? 'citizen' : 'official',
         password.trim()
       );
-      const targetUrl = window.location.port === '4173' ? '/index.html' : 'http://localhost:4173/';
-      window.location.href = targetUrl;
+      window.location.href = '/tracegrid.html';
     } catch (err: any) {
       setErrorMessage(err.message || 'Authentication failed. Please verify credentials.');
     } finally {

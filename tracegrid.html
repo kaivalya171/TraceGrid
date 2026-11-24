@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123e60"><title>TraceGrid — Investigation Workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#" aria-label="TraceGrid home"><span class="brand-mark">◎</span><span>trace<span class="brand-light">grid</span><small>FINANCIAL INTELLIGENCE</small></span></a>
+    <div class="case-switch"><span class="eyebrow">ACTIVE INVESTIGATION</span><strong id="caseLabel">No case selected</strong><span class="case-dot"></span></div>
+    <nav id="nav">
+      <div class="nav-group">WORKSPACE</div>
+      <button class="nav-item active" data-page="intake"><span>▤</span> Upload & Intake <i class="nav-new">START</i></button>
+      <button class="nav-item" data-page="dashboard"><span>◫</span> Dashboard</button>
+      <button class="nav-item" data-page="transactions"><span>⇄</span> Transactions <b id="txCount">0</b></button>
+      <button class="nav-item" data-page="accounts"><span>◉</span> Accounts</button>
+      <button class="nav-item" data-page="mules"><span>⌁</span> Mule Detector <b class="nav-alert" id="flagCount">0</b></button>
+      <button class="nav-item" data-page="trail"><span>⌘</span> Money Trail</button>
+      <div class="nav-group separated">INTELLIGENCE</div>
+      <button class="nav-item" data-page="intel"><span>◌</span> Domains & IPs</button>
+      <button class="nav-item" data-page="relationships"><span>⋈</span> Relationships</button>
+      <button class="nav-item" data-page="timeline"><span>◷</span> Timeline</button>
+      <div class="nav-group separated">CASE OUTPUT</div>
+      <button class="nav-item" data-page="requests"><span>↗</span> Requests</button>
+      <button class="nav-item" data-page="reports"><span>▧</span> Reports</button>
+    </nav>
+    <div class="sidebar-bottom"><div class="secure"><span>●</span><div><strong>RAJSSO AUTHENTICATED</strong><small>Rajasthan Police & Cyber Cell</small></div></div><div class="profile" id="userProfileBadge" style="cursor:pointer" title="Click to logout SSO session"><div class="avatar" id="userAvatar">IO</div><div><strong id="userName">Investigator</strong><small id="userRole">RJ-R4C-ADMIN-01 · Logout</small></div><span class="more" style="color:#f85149;font-weight:bold" title="Logout">⎋</span></div></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div class="crumb"><span>Cases</span><b>/</b><strong id="crumbTitle">Upload & Intake</strong></div><div class="top-actions"><label class="global-search"><span>⌕</span><input id="globalSearch" placeholder="Search case, UTR, account…"><kbd>⌘ K</kbd></label><button class="icon-btn" title="Notifications">♧<i></i></button><div class="top-avatar">IN</div></div></header>
+    <div class="content"><div class="synthetic-banner"><span class="banner-icon">◆</span><div><strong>SYNTHETIC DEMO DATA</strong><span>All records are fictional and for demonstration only. No live bank or external systems are connected.</span></div><button aria-label="Dismiss" id="dismissBanner">×</button></div>
+    <section id="page"></section>
+    <footer><span>TRACEGRID <b>·</b> SYNTHETIC INVESTIGATION WORKSPACE</span><span>Build 0.1.0 <b>·</b> Local demo</span></footer></div>
+  </main>
+</div>
+<div id="toast" class="toast"></div><script src="app.js"></script></body></html>
+

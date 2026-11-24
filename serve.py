@@ -6,9 +6,11 @@ from email.policy import default
 import base64, csv, io, json, os, re, zipfile
 from xml.etree import ElementTree as ET
 
-# Import the Mule Detector and LLM Intelligence Engine
+# Import the Mule Detector, Money Trail Tracer and LLM Intelligence Engine
 from backend.mule_detector import MuleDetector
-from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm
+from backend.trail_tracer import MoneyTrailTracer, norm_account
+from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm, generate_ai_trail_narrative
+import urllib.parse
 
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
@@ -215,7 +217,7 @@ def read_xls(data, name):
 
 class Handler(SimpleHTTPRequestHandler):
     def _send_json(self, data, status=200):
-        body = json.dumps(data).encode()
+        body = json.dumps(data, default=str).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
@@ -232,9 +234,151 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Headers', '*')
         self.end_headers()
 
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+
+        # 1. Sample Statements loader endpoint (Sunrise Traders + Kiran Enterprises)
+        if path == '/api/sample-statements':
+            try:
+                sample_pdf_path = ROOT / "sample_data" / "Sample_Statement_SunriseTraders.pdf"
+                sample_xlsx_path = ROOT / "sample_data" / "Sample_Statement_KiranEnterprises.xlsx"
+                
+                rows = []
+                # Parse PDF
+                if sample_pdf_path.exists():
+                    import pdfplumber
+                    with pdfplumber.open(sample_pdf_path) as pdf:
+                        all_tables = []
+                        for p in pdf.pages:
+                            t = p.extract_tables()
+                            if t:
+                                for table in t: all_tables.extend(table)
+                        header = all_tables[0]
+                        raw_rows = [r for r in all_tables[1:] if r != header]
+                        res_pdf = parse_table(header, raw_rows, "Sample_Statement_SunriseTraders.pdf", statement_account="SUNRISE TRADERS (50100234567801)")
+                        rows.extend(res_pdf.get("rows", []))
+
+                # Parse XLSX
+                if sample_xlsx_path.exists():
+                    with open(sample_xlsx_path, "rb") as f:
+                        res_xlsx = read_xlsx(f.read(), "Sample_Statement_KiranEnterprises.xlsx")
+                        rows.extend(res_xlsx.get("rows", []))
+
+                self._send_json({
+                    "success": True,
+                    "case": {
+                        "caseId": "CR-2026-OCT-4287",
+                        "title": "Meera Nair vs Sunrise Traders Investment Syndicate",
+                        "victimName": "Meera Nair",
+                        "victimAccount": "MEERA NAIR",
+                        "amount": "485000",
+                        "utr": "428714563201",
+                        "date": "14-Oct-2026 10:42:15",
+                        "bank": "Sample National Bank",
+                        "mode": "IMPS"
+                    },
+                    "rows": rows,
+                    "count": len(rows),
+                    "statement_accounts": ["SUNRISE TRADERS", "KIRAN ENTERPRISES", "SUNRISE TRADERS (50100234567801)", "KIRAN ENTERPRISES (60200987654302)"]
+                })
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e), "rows": []}, 500)
+            return
+
+        # 2. Case Money Trail Endpoint (GET /api/cases/{id}/trail?utr=...)
+        if re.search(r"^/api/cases/[\w\-]+/trail$", path) or path == '/api/trail':
+            try:
+                utr = query.get("utr", ["428714563201"])[0]
+                max_hops = int(query.get("max_hops", [6])[0])
+                time_window = float(query.get("time_window", [72])[0])
+                min_amount = float(query.get("min_amount", [500])[0])
+                include_small = query.get("include_small", ["true"])[0].lower() == "true"
+                allocation = query.get("allocation", ["fifo"])[0]
+
+                # Fallback to sample data if no runtime db is passed via query
+                sample_xlsx_path = ROOT / "sample_data" / "Sample_Statement_KiranEnterprises.xlsx"
+                sample_pdf_path = ROOT / "sample_data" / "Sample_Statement_SunriseTraders.pdf"
+                all_txs = []
+                if sample_pdf_path.exists():
+                    import pdfplumber
+                    with pdfplumber.open(sample_pdf_path) as pdf:
+                        all_tables = []
+                        for p in pdf.pages:
+                            t = p.extract_tables()
+                            if t: 
+                                for table in t: all_tables.extend(table)
+                        res_pdf = parse_table(all_tables[0], all_tables[1:], "Sample_Statement_SunriseTraders.pdf", statement_account="SUNRISE TRADERS (50100234567801)")
+                        all_txs.extend(res_pdf.get("rows", []))
+                if sample_xlsx_path.exists():
+                    with open(sample_xlsx_path, "rb") as f:
+                        res_xlsx = read_xlsx(f.read(), "Sample_Statement_KiranEnterprises.xlsx")
+                        all_txs.extend(res_xlsx.get("rows", []))
+
+                tracer = MoneyTrailTracer(all_txs)
+                res = tracer.trace(
+                    victim_utr=utr,
+                    max_hops=max_hops,
+                    time_window_hours=time_window,
+                    min_amount=min_amount,
+                    include_small=include_small,
+                    allocation_method=allocation
+                )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # Default static file handler
+        if path in ('/', '/index.html'):
+            self.send_response(302)
+            self.send_header('Location', 'http://localhost:5174/')
+            self.end_headers()
+            return
+
+        return super().do_GET()
+
     def do_POST(self):
         content_length = int(self.headers.get('Content-Length', 0))
         raw_body = self.rfile.read(content_length)
+
+        # 0. Money Trail Trace Endpoint (Deterministic Engine)
+        if self.path == '/api/trail/trace':
+            try:
+                payload = json.loads(raw_body)
+                transactions = payload.get('transactions', [])
+                utr = payload.get('utr')
+                account = payload.get('account')
+                opts = payload.get('options', {})
+                stmt_accs = payload.get('statement_accounts', [])
+                
+                tracer = MoneyTrailTracer(transactions, statement_accounts=set(stmt_accs))
+                trail = tracer.trace(
+                    victim_utr=utr,
+                    start_account=account,
+                    max_hops=int(opts.get("max_hops", 6)),
+                    time_window_hours=float(opts.get("time_window", 72.0)),
+                    min_amount=float(opts.get("min_amount", 500.0)),
+                    include_small=bool(opts.get("include_small", True)),
+                    allocation_method=str(opts.get("allocation", "fifo")),
+                    merge_parallel=bool(opts.get("merge_parallel", False))
+                )
+                self._send_json(trail)
+            except Exception as e:
+                self._send_json({'success': False, 'error': str(e)}, 500)
+            return
+
+        # 0.1 AI Money Trail Forensic Explanation (LLM)
+        if self.path == '/api/ai/trail-explain':
+            try:
+                payload = json.loads(raw_body)
+                trail_data = payload.get('trail') or payload
+                explanation = generate_ai_trail_narrative(trail_data)
+                self._send_json({'success': True, **explanation})
+            except Exception as e:
+                self._send_json({'success': False, 'error': str(e)}, 500)
+            return
 
         # 1. Mule Account Detection Endpoint (5-Rule Engine)
         if self.path == '/api/mules/detect':

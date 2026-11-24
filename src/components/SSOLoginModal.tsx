@@ -92,8 +92,7 @@ export const SSOLoginModal: React.FC<SSOLoginModalProps> = ({
     setIsLoading(true);
     try {
       await onSuccess(trimmedSsoId, department, designation, loginType);
-      const targetUrl = window.location.port === '4173' ? '/index.html' : 'http://localhost:4173/';
-      window.location.href = targetUrl;
+      window.location.href = '/tracegrid.html';
       onClose();
     } catch (err: any) {
       setError(err.message || (language === 'hi' ? 'प्रमाणीकरण विफल।' : 'Authentication failed.'));
