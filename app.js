@@ -131,17 +131,23 @@ function getCaseAmount() {
     return Number(state.case.amount);
   }
   let utr = state.case?.utr || state.trailUtr;
-  if (utr && state.transactions?.length) {
-    let match = state.transactions.find(t => t.utr === utr);
-    if (match && Number(match.amount) > 0) return Number(match.amount);
+  let pool = (state.transactions && state.transactions.length) ? state.transactions : (state.parser?.rows || []);
+  if (utr && pool.length) {
+    let match = pool.find(t => t.utr === utr);
+    if (match && Number(match.amount || match.debit || match.credit) > 0) {
+      return Number(match.amount || match.debit || match.credit);
+    }
   }
-  if (state.transactions && state.transactions.length > 0) {
-    let debits = state.transactions.filter(t => (t.direction === 'debit' || !t.direction) && Number(t.amount) > 0);
+  if (pool.length > 0) {
+    let debits = pool.filter(t => {
+      let d = String(t.direction || '').toLowerCase();
+      return (d === 'debit' || d === 'dr' || !d) && Number(t.amount || t.debit || 0) > 0;
+    });
     if (debits.length > 0) {
-      let sumDebits = debits.reduce((acc, t) => acc + Number(t.amount || 0), 0);
+      let sumDebits = debits.reduce((acc, t) => acc + Number(t.amount || t.debit || 0), 0);
       if (sumDebits > 0) return sumDebits;
     }
-    let total = state.transactions.reduce((acc, t) => acc + Number(t.amount || 0), 0);
+    let total = pool.reduce((acc, t) => acc + Number(t.amount || t.debit || t.credit || 0), 0);
     if (total > 0) return total;
   }
   return 185000;
