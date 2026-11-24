@@ -312,21 +312,41 @@ function dashboard() {
 
   return `${head('CASE OVERVIEW', 'Investigation dashboard', esc(state.case.title || state.case.caseId), '<button class="btn btn-secondary" data-goto="parser">📄 Statement Parser</button> <button class="btn btn-secondary" data-goto="intake">＋ Add more statements</button>')}
   
-  <div class="card statement-parser-kpi-card" data-goto="parser" style="cursor:pointer;border-left:4px solid #10b981;margin-bottom:18px">
-    <div class="card-heading" style="display:flex;justify-content:space-between;align-items:flex-start">
-      <div>
-        <span class="eyebrow" style="color:#059669;font-weight:800">STATEMENT PARSER MODULE · MULTI-ACCOUNT HUB</span>
-        <h3 style="margin:4px 0 2px">Upload statements → Normalise → Flag mules</h3>
-        <p style="margin:0;color:#64748b;font-size:12px">Single ingestion hub for multi-account PDF & Excel statements with auto-reconciliation and unified schema.</p>
+  <div class="card statement-parser-kpi-card" data-goto="parser" style="cursor:pointer;background:#ffffff;border:1px solid #dce3e9;border-left:5px solid #10b981;border-radius:8px;padding:20px 24px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,0.03);transition:all .15s ease">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+      <div style="flex:1;min-width:280px">
+        <div style="display:inline-flex;align-items:center;gap:6px;font:9px var(--mono);font-weight:800;letter-spacing:1px;color:#059669;background:#ecfdf5;padding:3px 8px;border-radius:4px;border:1px solid #a7f3d0">
+          <span>●</span> STATEMENT PARSER MODULE · MULTI-ACCOUNT HUB
+        </div>
+        <h3 style="margin:8px 0 4px;font-size:16px;color:#0f172a;font-weight:700">Upload statements → Normalise → Flag mules</h3>
+        <p style="margin:0;color:#64748b;font-size:12px;line-height:1.5">Single ingestion hub for multi-account PDF & Excel statements with auto-reconciliation and unified schema.</p>
       </div>
-      <button class="btn btn-primary" data-goto="parser" style="font-size:11px;padding:6px 14px">Open Statement Parser ↗</button>
+      <button class="btn btn-primary" data-goto="parser" style="font-size:11px;padding:8px 16px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;border-radius:6px">
+        <span>📄 Open Statement Parser</span> ↗
+      </button>
     </div>
-    <div style="display:flex;gap:24px;margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;flex-wrap:wrap">
-      <span><b style="color:#0f172a">${parserFiles}</b> Files Parsed</span>
-      <span><b style="color:#0f172a">${parserRows}</b> Rows Parsed</span>
-      <span><b style="color:#0f172a">${accounts().length}</b> Accounts Detected</span>
-      <span style="color:#dc2626"><b>${flags().length}</b> Accounts Flagged</span>
-      <span style="color:#d97706"><b>${totalWarnings}</b> Warnings</span>
+
+    <div style="display:flex;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid #f1f5f9;flex-wrap:wrap">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 14px;display:flex;align-items:center;gap:6px;font-size:11px">
+        <span style="color:#64748b;font-size:10px">Files Parsed:</span>
+        <b style="color:#0f172a;font-family:var(--mono)">${parserFiles}</b>
+      </div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 14px;display:flex;align-items:center;gap:6px;font-size:11px">
+        <span style="color:#64748b;font-size:10px">Rows Parsed:</span>
+        <b style="color:#0f172a;font-family:var(--mono)">${parserRows}</b>
+      </div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 14px;display:flex;align-items:center;gap:6px;font-size:11px">
+        <span style="color:#64748b;font-size:10px">Accounts:</span>
+        <b style="color:#0f172a;font-family:var(--mono)">${accounts().length}</b>
+      </div>
+      <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:6px 14px;display:flex;align-items:center;gap:6px;font-size:11px">
+        <span style="color:#991b1b;font-size:10px">Flagged Mules:</span>
+        <b style="color:#dc2626;font-family:var(--mono)">${flags().length}</b>
+      </div>
+      <div style="background:#fffbeb;border:1px solid #fef3c7;border-radius:6px;padding:6px 14px;display:flex;align-items:center;gap:6px;font-size:11px">
+        <span style="color:#92400e;font-size:10px">Warnings:</span>
+        <b style="color:#d97706;font-family:var(--mono)">${totalWarnings}</b>
+      </div>
     </div>
   </div>
 
@@ -689,6 +709,7 @@ function mulePage() {
         <button class="account-row ${x.id === a.id ? 'selected' : ''}" data-account="${esc(x.id)}">
           <span class="score ${x.level.toLowerCase()}">${x.score}</span>
           <span><b>${esc(x.id)}</b><small>${x.rules.length} rule hits · ${x.level}</small></span>
+          ${window.CrossCaseModule?.renderMuleBadge ? window.CrossCaseModule.renderMuleBadge(x.id) : ''}
           <span class="risk-tag ${x.level.toLowerCase()}">${x.level}</span>
         </button>
       `).join('')}
@@ -700,7 +721,15 @@ function mulePage() {
           <div class="eyebrow">RULE AUDIT / ${esc(a.id)}</div>
           <h2>Explainable Rule Evaluation</h2>
         </div>
-        <span class="score ${a.level.toLowerCase()}">${a.score}<small style="display:block;font-size:7px">/ 100</small></span>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-primary btn-legal-action" onclick="window.LegalDraftModule?.openModal({
+            type: 'BANK_FREEZE',
+            account: '${esc(a.id)}',
+            muleTier: '${esc(a.level)}',
+            score: ${a.score}
+          })" style="white-space:nowrap;font-size:11px;padding:6px 10px;">⚖️ Draft §106 BNSS Freeze Notice</button>
+          <span class="score ${a.level.toLowerCase()}">${a.score}<small style="display:block;font-size:7px">/ 100</small></span>
+        </div>
       </div>
       
       <div class="rule-chips">
@@ -711,6 +740,7 @@ function mulePage() {
       </div>
 
       <p class="muted">Every risk score is computed by transparent rules with linked transaction evidence.</p>
+      ${window.CrossCaseModule?.renderMuleReasonAlert ? window.CrossCaseModule.renderMuleReasonAlert(a.id) : ''}
       
       ${aiAuditSection}
 
@@ -1490,6 +1520,7 @@ function trailPage() {
            data-node-id="${esc(n.id)}">
         <div class="node-card-head">
           <span class="node-badge">${icon} ${badgeText}</span>
+          ${window.CrossCaseModule?.renderNodeBadge ? window.CrossCaseModule.renderNodeBadge(n.id) : ''}
           <span class="node-time-held">${esc(timeHeld)}</span>
         </div>
         <strong class="node-holder-title" title="${esc(n.holder)}">${esc(n.holder)}</strong>
@@ -1610,6 +1641,7 @@ function trailPage() {
 
       <div class="drawer-body">
         ${state.trailDrawerTab === 'summary' ? `
+          ${window.CrossCaseModule?.renderDrawerCrossCaseSection ? window.CrossCaseModule.renderDrawerCrossCaseSection(selNode.id) : ''}
           <div class="drawer-info-grid">
             <div class="drawer-info-box">
               <span>Account Holder</span>
@@ -1652,6 +1684,14 @@ function trailPage() {
             <button class="btn btn-secondary" onclick="navigator.clipboard.writeText('${esc(selNode.account_no || selNode.id)}');toast('Account copied!');">📋 Copy Account</button>
             <button class="btn btn-secondary" data-goto="transactions">⇄ Open in Transactions</button>
             <button class="btn btn-secondary" onclick="state.trailUtr='${esc(selNode.transactions_out[0]?.utr || state.trailUtr)}';render();toast('Re-tracing trail...');">⚡ Trace Downstream</button>
+            <button class="btn btn-primary btn-legal-action" onclick="window.LegalDraftModule?.openModal({
+              type: 'BANK_FREEZE',
+              account: '${esc(selNode.account_no || selNode.id)}',
+              name: '${esc(selNode.name || selNode.id)}',
+              bank: '${esc(selNode.bank || '')}',
+              amount: ${selNode.amount || state.case.amount || 0},
+              utr: '${esc(selNode.transactions_in?.[0]?.utr || state.case.utr || '')}'
+            })">📜 Draft Statutory Legal Notice</button>
           </div>
         ` : ''}
 
@@ -2476,6 +2516,7 @@ function intelPage() {
           <span class="satark-risk-badge ${riskClass}">
             ${d.riskLevel === 'High' ? '⚠️' : d.riskLevel === 'Medium' ? '⚡' : '✓'} ${riskLabel}
           </span>
+          ${window.CrossCaseModule?.renderIntelBadge ? window.CrossCaseModule.renderIntelBadge(d.ip) : ''}
         </div>
 
         <div class="satark-stat-grid">
@@ -2517,9 +2558,18 @@ function intelPage() {
               <span style="color:#64748b;">CERT-In Escalation: <b style="font-family:var(--mono);">${esc(d.abuseContact)}</b></span>
             `}
           </div>
-          <button class="satark-quick-pill" data-copy-ioc="${esc(d.domain)} (IP: ${esc(d.ip)}, Brand: ${esc(d.matchedBrand?.name || 'Unattributed')})">
-            + Add to Report
-          </button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn btn-secondary btn-sm btn-legal-action" onclick="window.LegalDraftModule?.openModal({
+              type: 'REGISTRAR_NOTICE',
+              domain: '${esc(d.domain)}',
+              ip: '${esc(d.ip)}',
+              ns: '${esc(d.ns)}',
+              abuse: '${esc(d.abuseContact)}'
+            })" style="font-size:10px;padding:3px 8px;">📜 Notice to Host/Registrar</button>
+            <button class="satark-quick-pill" data-copy-ioc="${esc(d.domain)} (IP: ${esc(d.ip)}, Brand: ${esc(d.matchedBrand?.name || 'Unattributed')})">
+              + Add to Report
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -2540,7 +2590,13 @@ function intelPage() {
       <div class="satark-ip-card">
         <div class="satark-ip-head">
           <b>${esc(ip)}</b>
-          <button class="satark-quick-pill" data-copy-ioc="${esc(ip)}" title="Copy IP">📋 Copy</button>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button class="btn btn-secondary btn-sm btn-legal-action" onclick="window.LegalDraftModule?.openModal({
+              type: 'REGISTRAR_NOTICE',
+              ip: '${esc(ip)}'
+            })" style="font-size:9.5px;padding:2px 6px;">📜 Notice</button>
+            <button class="satark-quick-pill" data-copy-ioc="${esc(ip)}" title="Copy IP">📋 Copy</button>
+          </div>
         </div>
         <div class="satark-ip-meta">
           <div>🏢 <b>${esc(meta.asn)}</b></div>
@@ -2675,6 +2731,9 @@ function intelPage() {
 }
 
 function otherPage() {
+  if (state.page === 'relationships' && window.CrossCaseModule?.renderRelationshipsPage) {
+    return window.CrossCaseModule.renderRelationshipsPage();
+  }
   if (!state.loaded) return empty();
   if (state.page === 'relationships') {
     return `${head('ENTITY LINKS', 'Relationships', 'Entities are linked from intake indicators and statement evidence.')}
@@ -3735,9 +3794,9 @@ function render() {
     mules: mulePage,
     trail: trailPage,
     intel: intelPage,
-    relationships: otherPage,
+    relationships: () => (window.CrossCaseModule?.renderRelationshipsPage ? window.CrossCaseModule.renderRelationshipsPage() : otherPage()),
     timeline: otherPage,
-    requests: otherPage,
+    requests: () => (window.LegalDraftModule?.renderRequestsPage ? window.LegalDraftModule.renderRequestsPage() : otherPage()),
     reports: otherPage
   };
   $('#page').innerHTML = views[state.page]();
@@ -3745,6 +3804,12 @@ function render() {
   wireParserEvents();
   if (state.page === 'trail') {
     wireTrailEvents();
+  }
+  if (state.page === 'relationships') {
+    window.CrossCaseModule?.wireEvents?.();
+  }
+  if (state.page === 'requests') {
+    window.LegalDraftModule?.wireRequestsPage?.();
   }
 }
 

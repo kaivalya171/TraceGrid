@@ -1455,6 +1455,12 @@ body{background:#f1f4f7;color:#1b2c3c}.shell{display:block;min-height:100vh}.sid
 }
 
 /* Stitch UI Enhancement Utilities */
+.statement-parser-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06) !important;
+  border-color: #cbd5e1 !important;
+}
+
 .pill-critical {
   border: 1px solid #fecaca;
   background: #fee2e2;
