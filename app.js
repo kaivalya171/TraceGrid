@@ -1,3 +1,10 @@
+// ── SSO Authentication Gate ──────────────────────────────────────────
+if (typeof window !== 'undefined' && localStorage.getItem('r4c_auth_state') !== 'true') {
+  window.location.href = '/index.html';
+}
+
+const api = path => (window.location.port === '4173' ? path : 'http://localhost:4173' + path);
+
 // TraceGrid intake is the single source of case evidence for every workspace page.
 const $ = s => document.querySelector(s),
       state = {
@@ -184,9 +191,6 @@ function intake() {
           <small>20 MB maximum per file</small>
         </div>
         <div id="fileList">${state.files.map(fileCard).join('')}</div>
-        <div class="parse-note">
-          <span>🧠</span> &nbsp;PDF tables are extracted automatically; unstructured statements trigger the <strong>Gemini 3.8 Flash AI parser</strong> to normalize into structured evidence.
-        </div>
       </div>
       
       <div id="review"></div>
@@ -1187,3 +1191,25 @@ $('#nav').addEventListener('click', e => {
 $('#dismissBanner')?.addEventListener('click', () => $('.synthetic-banner')?.remove());
 
 render();
+
+// SSO Profile display and logout wiring
+try {
+  let profile = JSON.parse(localStorage.getItem('r4c_user_profile') || '{}');
+  if (profile.name) {
+    let nameEl = document.getElementById('userName');
+    let roleEl = document.getElementById('userRole');
+    let avEl = document.getElementById('userAvatar');
+    if (nameEl) nameEl.textContent = profile.name;
+    if (roleEl) roleEl.textContent = `${profile.badgeNumber || 'RJ-R4C'} · Logout`;
+    if (avEl) avEl.textContent = (profile.name.slice(0, 2) || 'IO').toUpperCase();
+  }
+} catch(e) {}
+
+document.getElementById('userProfileBadge')?.addEventListener('click', () => {
+  if (confirm('Logout from Rajasthan SSO Session?')) {
+    localStorage.removeItem('r4c_auth_state');
+    localStorage.removeItem('r4c_auth_role');
+    localStorage.removeItem('r4c_user_profile');
+    window.location.href = '/index.html';
+  }
+});
