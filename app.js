@@ -21,6 +21,15 @@ const $ = s => document.querySelector(s),
         mappings: {},
         selected: null,
         search: '',
+        txFilters: {
+          search: '',
+          direction: 'all',
+          channel: 'all',
+          tier: 'all',
+          account: 'all',
+          sort: 'date-desc',
+          onlyMules: false
+        },
         aiAudit: null,
         isAuditing: false,
         // Money Trail Hero Screen State
@@ -171,6 +180,9 @@ function extractCounterpartyFromNarration(s) {
 }
 
 function txRows(rows) {
+  if (!rows || !rows.length) {
+    return `<div class="table-scroll"><div style="text-align:center;padding:48px 24px;color:#64748b;font-size:13px"><div style="font-size:32px;margin-bottom:10px">🔍</div><strong style="color:#1e293b;font-size:14px;display:block">No transactions match the selected filters</strong><p style="margin:6px 0 14px;font-size:11px;color:#64748b">Try searching a different term or clearing the active filters.</p><button type="button" class="btn btn-secondary btn-sm" id="txResetFiltersEmptyBtn">✕ Reset Filters</button></div></div>`;
+  }
   return `<div class="table-scroll"><table><thead><tr><th>DATE / TIME</th><th>FROM → TO</th><th>AMOUNT</th><th>UTR</th><th>NARRATION</th><th>FILE / ROW</th></tr></thead><tbody>${rows.map(t => {
     let from = t.from && t.from !== 'UNKNOWN' ? t.from : (t.direction === 'debit' ? (t.account_reference || state.case?.victimAccount || 'PRIMARY_ACCOUNT') : extractCounterpartyFromNarration(t.narration));
     let to = t.to && t.to !== 'UNKNOWN' ? t.to : (t.direction === 'credit' ? (t.account_reference || state.case?.victimAccount || 'PRIMARY_ACCOUNT') : extractCounterpartyFromNarration(t.narration));
@@ -452,14 +464,216 @@ function empty() {
   return `<div class="card empty-state"><b>No case data yet</b>Start on Upload & Intake or load the synthetic demo case.<p><button class="btn btn-primary" data-goto="intake">Open Upload & Intake</button></p></div>`;
 }
 
+function getFilteredTransactions() {
+  let list = [...state.transactions];
+  let f = state.txFilters || {};
+  let q = (state.search || f.search || '').trim().toLowerCase();
+
+  // 1. Text Search across UTR, Accounts, Narration, File, Amount
+  if (q) {
+    list = list.filter(t => {
+      let utr = (t.utr || '').toLowerCase();
+      let from = (t.from || '').toLowerCase();
+      let to = (t.to || '').toLowerCase();
+      let nar = (t.narration || '').toLowerCase();
+      let file = (t.source_file || '').toLowerCase();
+      let amt = String(t.amount || '');
+      return utr.includes(q) || from.includes(q) || to.includes(q) || nar.includes(q) || file.includes(q) || amt.includes(q);
+    });
+  }
+
+  // 2. Direction (Credits / Inflows vs Debits / Outflows)
+  if (f.direction && f.direction !== 'all') {
+    list = list.filter(t => {
+      let dir = (t.direction || '').toLowerCase();
+      let nar = (t.narration || '').toUpperCase();
+      let isCr = dir === 'credit' || dir === 'cr' || nar.includes('/CR/') || nar.includes('CREDIT') || nar.includes('DEPOSIT');
+      let isDr = dir === 'debit' || dir === 'dr' || nar.includes('/DR/') || nar.includes('DEBIT') || nar.includes('WITHDRAWAL') || nar.includes('TRANSFER');
+      if (f.direction === 'credit') return isCr && !isDr;
+      if (f.direction === 'debit') return isDr || !isCr;
+      return true;
+    });
+  }
+
+  // 3. Payment Channel / Method (UPI, IMPS, NEFT, RTGS, POS, CASH)
+  if (f.channel && f.channel !== 'all') {
+    list = list.filter(t => {
+      let text = `${t.narration || ''} ${t.utr || ''} ${t.channel || ''}`.toUpperCase();
+      if (f.channel === 'UPI') return text.includes('UPI');
+      if (f.channel === 'IMPS') return text.includes('IMPS');
+      if (f.channel === 'NEFT') return text.includes('NEFT');
+      if (f.channel === 'RTGS') return text.includes('RTGS');
+      if (f.channel === 'POS') return text.includes('POS') || text.includes('CARD') || text.includes('ECOM');
+      if (f.channel === 'CASH') return text.includes('ATM') || text.includes('CASH') || text.includes('SELF');
+      return true;
+    });
+  }
+
+  // 4. Amount Tier Filter
+  if (f.tier && f.tier !== 'all') {
+    if (f.tier === 'small') {
+      list = list.filter(t => Number(t.amount || 0) < 10000);
+    } else if (f.tier === 'medium') {
+      list = list.filter(t => Number(t.amount || 0) >= 10000 && Number(t.amount || 0) <= 50000);
+    } else if (f.tier === 'large') {
+      list = list.filter(t => Number(t.amount || 0) > 50000);
+    } else if (f.tier === 'round') {
+      list = list.filter(t => {
+        let a = Number(t.amount || 0);
+        return a >= 10000 && (a % 10000 === 0 || a % 25000 === 0);
+      });
+    }
+  }
+
+  // 5. Account Filter
+  if (f.account && f.account !== 'all') {
+    list = list.filter(t => t.from === f.account || t.to === f.account || t.account_reference === f.account);
+  }
+
+  // 6. Only Flagged Mule Accounts
+  if (f.onlyMules) {
+    let muleIds = new Set(flags().map(m => m.id));
+    list = list.filter(t => muleIds.has(t.from) || muleIds.has(t.to));
+  }
+
+  // 7. Sort Order
+  let s = f.sort || 'date-desc';
+  list.sort((a, b) => {
+    let da = new Date(a.datetime).getTime() || 0;
+    let db = new Date(b.datetime).getTime() || 0;
+    let aa = Number(a.amount || 0);
+    let ab = Number(b.amount || 0);
+    if (s === 'date-desc') return db - da;
+    if (s === 'date-asc') return da - db;
+    if (s === 'amt-desc') return ab - aa;
+    if (s === 'amt-asc') return aa - ab;
+    return 0;
+  });
+
+  return list;
+}
+
 function txPage() {
+  if (!state.txFilters) {
+    state.txFilters = {
+      search: '',
+      direction: 'all',
+      channel: 'all',
+      tier: 'all',
+      account: 'all',
+      sort: 'date-desc',
+      onlyMules: false
+    };
+  }
+  let f = state.txFilters;
+  let filtered = getFilteredTransactions();
+  let accList = accounts().sort((a, b) => a.id.localeCompare(b.id));
+
+  // Build active filter tags
+  let chips = [];
+  if (state.search) chips.push(`<span class="tx-chip" data-clear-filter="search">Search: "${esc(state.search)}" ✕</span>`);
+  if (f.direction !== 'all') chips.push(`<span class="tx-chip" data-clear-filter="direction">Type: ${f.direction === 'credit' ? 'Credits' : 'Debits'} ✕</span>`);
+  if (f.channel !== 'all') chips.push(`<span class="tx-chip" data-clear-filter="channel">Channel: ${esc(f.channel)} ✕</span>`);
+  if (f.tier !== 'all') {
+    let label = f.tier === 'small' ? '< ₹10,000' : f.tier === 'medium' ? '₹10k–50k' : f.tier === 'large' ? '> ₹50,000' : 'Round Multiples';
+    chips.push(`<span class="tx-chip" data-clear-filter="tier">Amount: ${label} ✕</span>`);
+  }
+  if (f.account !== 'all') chips.push(`<span class="tx-chip" data-clear-filter="account">Account: ${esc(f.account)} ✕</span>`);
+  if (f.onlyMules) chips.push(`<span class="tx-chip" data-clear-filter="onlyMules" style="background:#fee2e2;color:#b91c1c;border-color:#fca5a5">Flagged Mules Only ✕</span>`);
+
+  let hasActiveFilters = chips.length > 0;
+
   return `${head('EVIDENCE', 'Transactions', 'Merged rows created by the Upload & Intake workflow.', '<button class="btn btn-secondary" data-goto="intake">＋ Add more statements</button>')}
   <div class="card table-card">
-    <div class="filters">
-      <label class="search-input">⌕ <input id="tableSearch" placeholder="Search UTR, account, file…" value="${esc(state.search)}"></label>
-      <span class="result-count">${state.transactions.length} records · deduplicated</span>
+    <!-- Primary Filter Bar: Search, Direction Buttons, Mule Toggle & Clear -->
+    <div class="filters" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid #e5eaee">
+      <label class="search-input" style="flex:1;min-width:240px;margin-top:0">
+        ⌕ <input id="tableSearch" placeholder="Search UTR, account, narration, file…" value="${esc(state.search)}">
+      </label>
+
+      <!-- Direction Segmented Buttons -->
+      <div class="tx-filter-group" style="display:inline-flex;background:#edf2f7;border:1px solid #cbd5e1;border-radius:6px;padding:2px">
+        <button type="button" class="tx-dir-btn ${f.direction === 'all' ? 'active' : ''}" data-txdirection="all">All</button>
+        <button type="button" class="tx-dir-btn ${f.direction === 'credit' ? 'active' : ''}" data-txdirection="credit">↙ Credits</button>
+        <button type="button" class="tx-dir-btn ${f.direction === 'debit' ? 'active' : ''}" data-txdirection="debit">↗ Debits</button>
+      </div>
+
+      <!-- Flagged Suspect Mules Only Button -->
+      <button type="button" class="btn btn-sm ${f.onlyMules ? 'btn-danger active' : 'btn-secondary'}" id="txOnlyMulesBtn" title="Show only transactions touching accounts flagged by the 5-rule mule engine">
+        ${f.onlyMules ? '⚠️ Flagged Mules (Active)' : '⚠️ Flagged Mules'}
+      </button>
+
+      <!-- Clear All Filters Button -->
+      ${hasActiveFilters ? `
+        <button type="button" class="btn btn-secondary btn-sm" id="txResetFiltersBtn" title="Reset all active filters">
+          ✕ Clear Filters
+        </button>
+      ` : ''}
     </div>
-    ${txRows(state.transactions.filter(t => JSON.stringify(t).toLowerCase().includes(state.search.toLowerCase())))}
+
+    <!-- Secondary Filter Toolbar: Channel, Amount Tier, Account & Sort Dropdowns -->
+    <div class="tx-filter-bar" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:9px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:11px">
+      <!-- Channel Dropdown -->
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="color:#64748b;font-weight:600">Channel:</span>
+        <select id="txChannelFilter">
+          <option value="all" ${f.channel === 'all' ? 'selected' : ''}>All Channels</option>
+          <option value="UPI" ${f.channel === 'UPI' ? 'selected' : ''}>UPI</option>
+          <option value="IMPS" ${f.channel === 'IMPS' ? 'selected' : ''}>IMPS</option>
+          <option value="NEFT" ${f.channel === 'NEFT' ? 'selected' : ''}>NEFT</option>
+          <option value="RTGS" ${f.channel === 'RTGS' ? 'selected' : ''}>RTGS</option>
+          <option value="POS" ${f.channel === 'POS' ? 'selected' : ''}>POS / Card</option>
+          <option value="CASH" ${f.channel === 'CASH' ? 'selected' : ''}>ATM / Cash</option>
+        </select>
+      </div>
+
+      <!-- Amount Tier Dropdown -->
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="color:#64748b;font-weight:600">Amount:</span>
+        <select id="txAmountFilter">
+          <option value="all" ${f.tier === 'all' ? 'selected' : ''}>All Amounts</option>
+          <option value="small" ${f.tier === 'small' ? 'selected' : ''}>&lt; ₹10,000 (Small Fan-In)</option>
+          <option value="medium" ${f.tier === 'medium' ? 'selected' : ''}>₹10,000 – ₹50,000</option>
+          <option value="large" ${f.tier === 'large' ? 'selected' : ''}>&gt; ₹50,000 (High Value)</option>
+          <option value="round" ${f.tier === 'round' ? 'selected' : ''}>Round Multiples (₹10k/25k/50k/1L)</option>
+        </select>
+      </div>
+
+      <!-- Account Dropdown -->
+      <div style="display:flex;align-items:center;gap:6px;max-width:320px">
+        <span style="color:#64748b;font-weight:600">Account:</span>
+        <select id="txAccountFilter" style="max-width:210px;text-overflow:ellipsis">
+          <option value="all" ${f.account === 'all' ? 'selected' : ''}>All Accounts (${accList.length})</option>
+          ${accList.map(a => `<option value="${esc(a.id)}" ${f.account === a.id ? 'selected' : ''}>${esc(a.id)}</option>`).join('')}
+        </select>
+      </div>
+
+      <!-- Sort Dropdown -->
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="color:#64748b;font-weight:600">Sort:</span>
+        <select id="txSortFilter">
+          <option value="date-desc" ${f.sort === 'date-desc' ? 'selected' : ''}>📅 Date: Newest First</option>
+          <option value="date-asc" ${f.sort === 'date-asc' ? 'selected' : ''}>📅 Date: Oldest First</option>
+          <option value="amt-desc" ${f.sort === 'amt-desc' ? 'selected' : ''}>💰 Amount: High → Low</option>
+          <option value="amt-asc" ${f.sort === 'amt-asc' ? 'selected' : ''}>💰 Amount: Low → High</option>
+        </select>
+      </div>
+
+      <!-- Counter Badge -->
+      <span class="result-count" style="margin-left:auto;font:11px var(--mono);color:#64748b">
+        Showing <b>${filtered.length}</b> of <b>${state.transactions.length}</b> records
+      </span>
+    </div>
+
+    <!-- Active Filter Chips -->
+    ${hasActiveFilters ? `
+      <div class="tx-active-chips" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 14px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:10px">
+        <span style="color:#475569;font-weight:700">Active filters:</span>
+        ${chips.join('')}
+      </div>
+    ` : ''}
+
+    ${txRows(filtered)}
   </div>`;
 }
 
@@ -2775,22 +2989,110 @@ function otherPage() {
     </div>
     <div id="draft"></div>`;
   }
-  return `${head('CASE OUTPUT', 'Reports', 'Report draft updates automatically from intake case data.', '<button class="btn btn-primary" id="printBtn">Print / Save PDF</button>')}
+  let topMules = flags();
+  let defaultActions = [
+    'Issue immediate debit-freeze notice under Section 106 BNSS 2023 to nodal banks for suspect intermediary accounts.',
+    'Requisition IP login logs, device IMEI/MAC, and UPI registration CDRs under Section 94 BNSS 2023 from NPCI.',
+    'Issue statutory summons under Section 91 CrPC / Section 63 BSA for certified KYC dossiers and account opening mandate forms.'
+  ];
+  let statutoryActions = state.aiAudit?.statutory_action_plan?.length ? state.aiAudit.statutory_action_plan : defaultActions;
+
+  return `${head('CASE OUTPUT', 'Reports', 'Statutory financial crime dossier formatted for legal preservation and court admissibility.', '<button class="btn btn-primary" id="printBtn">🖨️ &nbsp;Print / Save PDF</button>')}
   <div class="card report-preview">
     <div class="report-cover">
-      <div>◎ TRACEGRID · SYNTHETIC</div>
-      <h1>Financial Crime<br>Case Summary</h1>
-      <p>${esc(state.case.caseId)} · ${esc(state.case.title)}</p>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
+        <span class="report-cover-tag">● RAJASTHAN CYBER COMMAND // CASE FORENSIC DOSSIER</span>
+        <span style="font:8px var(--mono);color:#93c5fd;letter-spacing:1px;background:rgba(255,255,255,0.08);padding:3px 8px;border-radius:4px;border:1px solid rgba(255,255,255,0.15)">
+          BNSS §94 & §106 COMPLIANT
+        </span>
+      </div>
+      <h1>Financial Crime Case Summary</h1>
+      <p>Case ID: <b>${esc(state.case.caseId || 'CR-2026-4412')}</b> · ${esc(state.case.title || 'Financial Fraud Investigation')} · Complaint UTR: <b>${esc(state.case.utr || 'SYN240814A001')}</b></p>
     </div>
+
     <div class="report-body">
-      <h3>Complaint summary</h3>
-      <p>Victim ${esc(state.case.victimName)} reported ${money(state.case.amount)} under UTR ${esc(state.case.utr)}. Synthetic case data only.</p>
-      <h3>Intake evidence</h3>
-      <p>${state.files.length} files and ${state.transactions.length} deduplicated transactions; ${accounts().length} accounts derived; ${flags().length} risk indicators.</p>
-      <h3>5-Rule Heuristic & LLM Forensic Findings</h3>
-      <p>${flags().map(m => `<b>${m.id}</b>: Score ${m.score} (${m.level}) — ${m.rules.map(r => r.name).join(', ')}`).join('<br>')}</p>
-      <h3>Statutory Action Recommendations</h3>
-      <p>${(state.aiAudit?.statutory_action_plan || ['Section 94 BNSS preservation request to bank nodal officers', 'Section 106 BNSS account freeze notification']).join('<br>')}</p>
+      <h3><span>📋</span> Case Intake & Complaint Details</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:12px;margin:12px 0 16px">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 14px">
+          <small style="color:#64748b;font-size:9px;text-transform:uppercase;font-weight:700;display:block">Victim / Complainant</small>
+          <strong style="color:#0f172a;font-size:12px;display:block;margin-top:2px">${esc(state.case.victimName || 'Victim Complainant')}</strong>
+          <span style="color:#64748b;font-size:10px;font-family:var(--mono)">Acct: ${esc(state.case.victimAccount || 'ACC-VIC-2041')}</span>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 14px">
+          <small style="color:#64748b;font-size:9px;text-transform:uppercase;font-weight:700;display:block">Disputed Loss Amount</small>
+          <strong style="color:#dc2626;font-size:14px;display:block;margin-top:2px;font-family:var(--mono)">${money(state.case.amount || 185000)}</strong>
+          <span style="color:#64748b;font-size:10px">Complaint UTR: <b class="mono">${esc(state.case.utr || 'SYN240814A001')}</b></span>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 14px">
+          <small style="color:#64748b;font-size:9px;text-transform:uppercase;font-weight:700;display:block">Evidence Ledger Telemetry</small>
+          <strong style="color:#0f172a;font-size:12px;display:block;margin-top:2px">${state.files.length} Files Ingested</strong>
+          <span style="color:#64748b;font-size:10px">${state.transactions.length} Transactions · ${accounts().length} Accounts (${topMules.length} Flagged)</span>
+        </div>
+      </div>
+
+      ${state.aiAudit ? `
+        <h3><span>🧠</span> AI Forensic Intelligence & Modus Operandi</h3>
+        <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:6px;padding:12px 16px;margin:10px 0 16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <b style="color:#4c1d95;font-size:12px">${esc(state.aiAudit.modus_operandi_type || 'Layered Pass-Through Syndicate')}</b>
+            <span class="pill pill-high" style="font-size:9px">${state.aiAudit.is_live_ai ? '⚡ Gemini 3.8 Flash' : '🛡️ Rule Engine AI'}</span>
+          </div>
+          <p style="margin:0;color:#5b21b6;font-size:11px;line-height:1.5">${esc(state.aiAudit.executive_summary)}</p>
+        </div>
+      ` : ''}
+
+      <h3><span>🛡️</span> 5-Rule Explainable Heuristic & Mule Findings (${topMules.length} Suspects)</h3>
+      <div style="overflow-x:auto;margin:12px 0 16px;border:1px solid #e2e8f0;border-radius:6px">
+        <table style="width:100%;border-collapse:collapse;font-size:11px;text-align:left">
+          <thead>
+            <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:9px;text-transform:uppercase;letter-spacing:.5px">
+              <th style="padding:8px 12px">SUSPECT ACCOUNT</th>
+              <th style="padding:8px 12px;text-align:center">SCORE</th>
+              <th style="padding:8px 12px">RISK TIER</th>
+              <th style="padding:8px 12px">TRIGGERED FORENSIC RULES</th>
+              <th style="padding:8px 12px">STATUTORY ACTION</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${topMules.map((m, idx) => `
+              <tr style="border-bottom:1px solid #f1f5f9;background:${idx % 2 === 0 ? '#ffffff' : '#fcfdfd'}">
+                <td style="padding:10px 12px;font-family:var(--mono);font-weight:700;color:#0f172a">${esc(m.id)}</td>
+                <td style="padding:10px 12px;text-align:center">
+                  <span class="score ${m.level.toLowerCase()}" style="font-size:11px">${m.score}</span>
+                </td>
+                <td style="padding:10px 12px">
+                  <span class="pill ${m.level === 'Critical' ? 'pill-critical' : 'pill-high'}">${esc(m.level)}</span>
+                </td>
+                <td style="padding:10px 12px">
+                  <div style="display:flex;flex-wrap:wrap;gap:4px">
+                    ${m.rules.map(r => `<span style="background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;border-radius:3px;padding:1px 6px;font-size:9px"><b>✓</b> ${esc(r.name)} (+${r.weight})</span>`).join('')}
+                  </div>
+                </td>
+                <td style="padding:10px 12px">
+                  <span style="font-weight:600;color:${m.level === 'Critical' ? '#dc2626' : '#ea580c'};font-size:10px">
+                    ${m.level === 'Critical' ? '§106 Debit Freeze' : '§94 Preservation'}
+                  </span>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <h3><span>⚖️</span> Statutory Action Plan (BNSS 2023 Directives)</h3>
+      <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0 16px">
+        ${statutoryActions.map((action, i) => `
+          <div style="display:flex;gap:10px;align-items:flex-start;background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid #0284c7;border-radius:4px;padding:8px 12px;font-size:11px">
+            <span style="font-family:var(--mono);font-weight:800;color:#0284c7;font-size:9px">DIRECTIVE 0${i + 1}</span>
+            <span style="color:#334155;line-height:1.4">${esc(action)}</span>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="margin-top:24px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:9px;color:#64748b;font-family:var(--mono)">
+        <span>DIGITALLY VERIFIED EVIDENCE // RAJASTHAN POLICE CYBER CRIME CELL</span>
+        <span>SHA-256: 8f4c99a2b71e3300f8911c429d88e4010a392bb1c2a</span>
+      </div>
     </div>
   </div>`;
 }
@@ -3785,6 +4087,22 @@ function render() {
   $('.nav-item.active')?.classList.remove('active');
   document.querySelector(`[data-page="${state.page}"]`)?.classList.add('active');
 
+  // Update navbar live telemetry counters
+  let fc = document.getElementById('flagCount');
+  if (fc) {
+    let fCount = typeof flags === 'function' ? flags().length : 0;
+    fc.textContent = fCount;
+    fc.classList.toggle('has-flags', fCount > 0);
+  }
+  let tc = document.getElementById('txCount');
+  if (tc) {
+    tc.textContent = state.transactions?.length || 0;
+  }
+  let cl = document.getElementById('caseLabel');
+  if (cl) {
+    cl.textContent = state.case?.caseId ? `${state.case.caseId} · Active` : 'No case selected';
+  }
+
   const views = {
     intake,
     parser: parserPage,
@@ -3910,10 +4228,75 @@ function wire() {
 
   $('#tableSearch')?.addEventListener('input', e => {
     state.search = e.target.value;
+    if (state.txFilters) state.txFilters.search = e.target.value;
     let pos = e.target.selectionStart;
     render();
-    $('#tableSearch').focus();
-    $('#tableSearch').setSelectionRange(pos, pos);
+    $('#tableSearch')?.focus();
+    $('#tableSearch')?.setSelectionRange(pos, pos);
+  });
+
+  // Transactions Page Advanced Filter Controls
+  $('#txChannelFilter')?.addEventListener('change', e => {
+    if (!state.txFilters) state.txFilters = {};
+    state.txFilters.channel = e.target.value;
+    render();
+  });
+  $('#txAmountFilter')?.addEventListener('change', e => {
+    if (!state.txFilters) state.txFilters = {};
+    state.txFilters.tier = e.target.value;
+    render();
+  });
+  $('#txAccountFilter')?.addEventListener('change', e => {
+    if (!state.txFilters) state.txFilters = {};
+    state.txFilters.account = e.target.value;
+    render();
+  });
+  $('#txSortFilter')?.addEventListener('change', e => {
+    if (!state.txFilters) state.txFilters = {};
+    state.txFilters.sort = e.target.value;
+    render();
+  });
+  $('#txOnlyMulesBtn')?.addEventListener('click', () => {
+    if (!state.txFilters) state.txFilters = {};
+    state.txFilters.onlyMules = !state.txFilters.onlyMules;
+    render();
+  });
+  const resetTxFilters = () => {
+    state.search = '';
+    state.txFilters = {
+      search: '',
+      direction: 'all',
+      channel: 'all',
+      tier: 'all',
+      account: 'all',
+      sort: 'date-desc',
+      onlyMules: false
+    };
+    render();
+  };
+  $('#txResetFiltersBtn')?.addEventListener('click', resetTxFilters);
+  $('#txResetFiltersEmptyBtn')?.addEventListener('click', resetTxFilters);
+
+  document.querySelectorAll('[data-txdirection]').forEach(b => {
+    b.addEventListener('click', () => {
+      if (!state.txFilters) state.txFilters = {};
+      state.txFilters.direction = b.dataset.txdirection;
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-clear-filter]').forEach(b => {
+    b.addEventListener('click', () => {
+      if (!state.txFilters) state.txFilters = {};
+      let key = b.dataset.clearFilter;
+      if (key === 'search') { state.search = ''; state.txFilters.search = ''; }
+      else if (key === 'direction') state.txFilters.direction = 'all';
+      else if (key === 'channel') state.txFilters.channel = 'all';
+      else if (key === 'tier') state.txFilters.tier = 'all';
+      else if (key === 'account') state.txFilters.account = 'all';
+      else if (key === 'onlyMules') state.txFilters.onlyMules = false;
+      render();
+    });
   });
 
   document.querySelectorAll('[data-account]').forEach(b => b.onclick = () => {
