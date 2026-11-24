@@ -339,19 +339,67 @@ function dashboard() {
     ].map(x => `<div class="card kpi"><span>${x[0]}</span><strong>${x[1]}</strong><small>Updated from intake evidence</small></div>`).join('')}
   </div>
   <div class="dash-grid">
-    <div class="card">
-      <div class="card-heading">
-        <div><b>Victim money trail</b><small>Complaint UTR ${esc(state.case.utr)}</small></div>
-        <a data-goto="trail">Open trail ↗</a>
-      </div>
-      <div class="mini-graph">
-        ${['Victim', 'Mule A (L1)', 'Mule B/C (L2)', 'Mule D (L3)', 'Cashout Endpoint'].map((x, i) => `
-          <div class="mini-node">
-            <span class="node ${i === 1 ? 'critical' : i > 1 ? 'high' : ''}">${i + 1}</span>
-            <small>${x}</small>
-            <b>${i === 0 ? state.case.victimAccount : ['', 'ACC-MA-1108', 'split', 'ACC-MD-3370', 'cash-out'][i]}</b>
+    <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
+      <div>
+        <div class="card-heading" style="margin-bottom:12px">
+          <div>
+            <span class="eyebrow" style="color:#0284c7;font-weight:700">HOP-BY-HOP ROUTING PIPELINE</span>
+            <b style="font-size:13px;display:block;margin-top:2px">Victim Money Trail</b>
+            <small style="color:#64748b">Complaint UTR: <span class="mono">${esc(state.case.utr || 'SYN240814A001')}</span> · Disputed Loss: <b style="color:#dc2626">${money(state.case.amount || 185000)}</b></small>
           </div>
-        `).join('')}
+          <button class="btn btn-secondary" data-goto="trail" style="font-size:10px;padding:5px 10px;display:inline-flex;align-items:center;gap:4px">
+            <span>Open trail ↗</span>
+          </button>
+        </div>
+
+        <div style="display:flex;gap:12px;background:#f8fafc;padding:8px 12px;border-radius:6px;border:1px solid #e2e8f0;margin-bottom:14px;flex-wrap:wrap;font-size:10px">
+          <span><small style="color:#64748b;display:block;font-size:8px">TRACE DEPTH</small><b>4 Hops Resolved</b></span>
+          <span><small style="color:#64748b;display:block;font-size:8px">DISPERSAL VELOCITY</small><b style="color:#ea580c">14m Total</b></span>
+          <span><small style="color:#64748b;display:block;font-size:8px">TRACED AMOUNT</small><b style="color:#059669">${money(state.case.amount || 185000)} (100%)</b></span>
+          <span><small style="color:#64748b;display:block;font-size:8px">TERMINAL SINK</small><b style="color:#dc2626">ACC-CASH-07 (Cashout)</b></span>
+        </div>
+
+        <div class="mini-graph" style="position:relative;padding:14px 4px 10px;margin-bottom:10px">
+          <div class="graph-line" style="position:absolute;height:2px;background:linear-gradient(90deg,#0284c7 0%,#ea580c 50%,#dc2626 100%);left:8%;right:8%;top:27px;z-index:0"></div>
+          ${[
+            { num: 1, role: 'Victim', acc: state.case.victimAccount || 'ACC-VIC-2041', amt: money(state.case.amount || 185000), time: '09:41', cls: 'low' },
+            { num: 2, role: 'Mule A (L1)', acc: 'ACC-MA-1108', amt: '₹1.45L', time: '09:44 (+3m)', cls: 'critical' },
+            { num: 3, role: 'Mule B/C (L2)', acc: 'Split Layer', amt: '₹1.25L', time: '09:47 (+3m)', cls: 'high' },
+            { num: 4, role: 'Mule D (L3)', acc: 'ACC-MD-3370', amt: '₹1.50L', time: '09:55 (+8m)', cls: 'critical' },
+            { num: 5, role: 'Cashout', acc: 'ACC-CASH-07', amt: 'ATM Cash', time: '09:55', cls: 'high' }
+          ].map(node => `
+            <div class="mini-node" style="position:relative;z-index:1">
+              <span class="node ${node.cls}" style="font-weight:700">${node.num}</span>
+              <small style="font-weight:600;margin-top:6px">${node.role}</small>
+              <b style="font-size:8px;margin-top:2px">${node.acc}</b>
+              <span style="font-size:8px;font-family:var(--mono);color:#0284c7;font-weight:700;margin-top:2px">${node.amt}</span>
+              <span style="font-size:7px;color:#94a3b8">${node.time}</span>
+            </div>
+          `).join('')}
+        </div>
+
+        <div style="margin-top:10px;border-top:1px solid #eef2f6;padding-top:10px">
+          <div style="font-size:9px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Hop Sequence & Statutory Freeze Priority</div>
+          <div style="display:flex;flex-direction:column;gap:5px">
+            <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;padding:5px 8px;border-radius:4px;font-size:10px;border-left:3px solid #0284c7">
+              <span><b>Hop 1</b> · ACC-MA-1108 <small style="color:#64748b">(Primary Aggregator)</small></span>
+              <span><b style="color:#059669">₹1,85,000</b> in 3m · <span class="pill pill-high" style="padding:1px 5px;font-size:8px">L1 Freeze</span></span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;padding:5px 8px;border-radius:4px;font-size:10px;border-left:3px solid #ea580c">
+              <span><b>Hop 2</b> · ACC-MB-2082 & MC-9914 <small style="color:#64748b">(Layering Split)</small></span>
+              <span><b style="color:#ea580c">₹1,45,000 + ₹40k</b> · <span class="pill pill-high" style="padding:1px 5px;font-size:8px">L2 Mules</span></span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;padding:5px 8px;border-radius:4px;font-size:10px;border-left:3px solid #dc2626">
+              <span><b>Hop 3</b> · ACC-MD-3370 <small style="color:#64748b">(Dormant Consolidation)</small></span>
+              <span><b style="color:#dc2626">₹1,50,000</b> (Score 85) · <span class="pill pill-critical" style="padding:1px 5px;font-size:8px">Critical Mule</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:10px;color:#64748b">Section 106 BNSS 2023 Freeze Notice Ready</span>
+        <button class="btn btn-primary" data-goto="trail" style="font-size:10px;padding:5px 12px">View Full Graph Trail →</button>
       </div>
     </div>
     <div class="card">
@@ -593,22 +641,31 @@ function mulePage() {
   if (state.aiAudit) {
     let accAi = (state.aiAudit.account_assessments || []).find(x => x.account_id === a.id);
     aiAuditSection = `
-      <div class="ai-dossier">
+      <div class="ai-dossier" id="aiDossier" style="margin-bottom:16px">
         <div class="ai-dossier-head">
           <h3><span>🧠</span> AI Forensic Investigation Briefing</h3>
           <span class="ai-badge">${state.aiAudit.is_live_ai ? '⚡ Gemini 3.8 Flash' : '🛡️ R4C Forensic Engine'}</span>
         </div>
-        <p class="ai-summary-text">
+        <p class="ai-summary-text" style="font-size:11px;margin:6px 0 10px">
           <strong>Modus Operandi:</strong> ${esc(state.aiAudit.modus_operandi_type)}<br>
           ${esc(state.aiAudit.executive_summary)}
         </p>
         ${accAi ? `
-          <div style="background:#fff;border:1px solid #dcd7ef;border-radius:4px;padding:9px 12px;margin:9px 0;font-size:9px">
-            <b>Syndicate Role:</b> <span class="pill pill-high" style="margin-left:4px">${esc(accAi.role_in_syndicate)}</span> · <b>AI Confidence:</b> ${accAi.confidence}%
+          <div style="background:#fff;border:1px solid #dcd7ef;border-radius:4px;padding:9px 12px;margin:9px 0;font-size:11px">
+            <b>Syndicate Role for ${esc(a.id)}:</b> <span class="pill pill-high" style="margin-left:4px">${esc(accAi.role_in_syndicate)}</span> · <b>AI Confidence:</b> ${accAi.confidence}%
             <p style="margin:5px 0 0;color:#49356d;line-height:1.5">${esc(accAi.ai_verdict)}</p>
           </div>
-        ` : ''}
-        <div style="font-size:9px;font-weight:700;color:#284b39;margin-top:12px">Statutory Action Plan (§94 / §106 BNSS 2023):</div>
+        ` : (state.aiAudit.account_assessments?.length ? `
+          <div style="background:#fff;border:1px solid #dcd7ef;border-radius:4px;padding:9px 12px;margin:9px 0;font-size:11px">
+            <b>Syndicate Account Hierarchy:</b>
+            <div style="margin-top:6px;display:grid;gap:4px">
+              ${state.aiAudit.account_assessments.slice(0, 4).map(ac => `
+                <div style="color:#49356d;font-size:10px">• <b>${esc(ac.account_id)}</b>: <span class="pill pill-high">${esc(ac.role_in_syndicate)}</span> (${ac.confidence}% confidence)</div>
+              `).join('')}
+            </div>
+          </div>
+        ` : '')}
+        <div style="font-size:11px;font-weight:700;color:#284b39;margin-top:12px">Statutory Action Plan (§94 / §106 BNSS 2023):</div>
         <ul class="statutory-list">
           ${(state.aiAudit.statutory_action_plan || []).map(step => `<li>${esc(step)}</li>`).join('')}
         </ul>
@@ -2870,6 +2927,34 @@ function parserPage() {
     <span style="color:#cbd5e1">→</span>
     <div class="parser-step ${rows.length ? 'done' : ''}"><span class="parser-step-num">4</span> Unified Normalised Table & Mule Flags</div>
   </div>
+
+  ${state.aiAudit ? `
+    <div class="ai-dossier" style="margin-bottom:20px">
+      <div class="ai-dossier-head">
+        <h3><span>🧠</span> AI Forensic Investigation Briefing</h3>
+        <span class="ai-badge">${state.aiAudit.is_live_ai ? '⚡ Gemini 3.8 Flash' : '🛡️ R4C Forensic Engine'}</span>
+      </div>
+      <p class="ai-summary-text" style="font-size:12px;margin:8px 0 12px">
+        <strong>Modus Operandi:</strong> ${esc(state.aiAudit.modus_operandi_type)}<br>
+        ${esc(state.aiAudit.executive_summary)}
+      </p>
+      <div style="font-size:11px;font-weight:700;color:#284b39;margin:12px 0 6px">Statutory Action Plan (§94 / §106 BNSS 2023):</div>
+      <ul class="statutory-list">
+        ${(state.aiAudit.statutory_action_plan || []).map(step => `<li>${esc(step)}</li>`).join('')}
+      </ul>
+      ${state.aiAudit.account_assessments?.length ? `
+        <div style="margin-top:12px;font-size:11px;font-weight:700;color:#352758">Account Syndicate Profiling:</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:8px;margin-top:6px">
+          ${state.aiAudit.account_assessments.map(acc => `
+            <div style="background:#fff;border:1px solid #dcd7ef;border-radius:4px;padding:8px 10px;font-size:11px">
+              <b>${esc(acc.account_id)}</b>: <span class="pill pill-high" style="margin-left:4px">${esc(acc.role_in_syndicate)}</span> · <b>Confidence:</b> ${acc.confidence}%
+              <p style="margin:4px 0 0;color:#49356d;line-height:1.4">${esc(acc.ai_verdict)}</p>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    </div>
+  ` : ''}
 
   <div class="investigative-lead-notice" style="margin-bottom:16px">
     <span style="font-size:16px">⚖️</span>

@@ -1453,3 +1453,32 @@ body{background:#f1f4f7;color:#1b2c3c}.shell{display:block;min-height:100vh}.sid
   flex-shrink: 0 !important;
   width: auto !important;
 }
+
+/* Stitch UI Enhancement Utilities */
+.pill-critical {
+  border: 1px solid #fecaca;
+  background: #fee2e2;
+  color: #b91c1c;
+  padding: 2px 7px;
+  border-radius: 12px;
+  font: 8px var(--mono);
+  font-weight: 700;
+}
+.pill-high {
+  border: 1px solid #ffedd5;
+  background: #fff7ed;
+  color: #c2410c;
+  padding: 2px 7px;
+  border-radius: 12px;
+  font: 8px var(--mono);
+  font-weight: 700;
+}
+.pill-low {
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  padding: 2px 7px;
+  border-radius: 12px;
+  font: 8px var(--mono);
+  font-weight: 700;
+}
