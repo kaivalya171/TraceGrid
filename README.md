@@ -1,40 +1,40 @@
-# R4C - Rajasthan Crime Response & Legal Records Grid
+# TraceGrid
 
-> **CipherCrew — SKIT Jaipur**  
-> Integrated with **Rajasthan Single Sign-On (RajSSO)** authentication portal replica.
+TraceGrid is a standalone, synthetic-data-only financial crime investigation demo. It is kept in its own `TraceGrid` folder and does not depend on the AQI project.
 
----
+## Run the review link
 
-## 🏛️ SSO Authentication & Demo Credentials
+From this folder run:
 
-The portal is modeled directly after the authentic Government of Rajasthan SSO portal (`sso.rajasthan.gov.in/signin`). 
+```powershell
+python serve.py
+```
 
-Credentials have been configured for the **R4C Grid** in [`src/config/credentials.ts`](file:///Users/kaivalya/Downloads/r4c/src/config/credentials.ts):
+Then open [http://localhost:4173](http://localhost:4173). The demo uses only bundled synthetic data and works offline. Use **Load demo case** to populate the investigation, or enter a case and upload CSV, XLSX, XLS, or PDF statements. CSV and XLSX parsing works locally; PDF text-table extraction is enabled when `pdfplumber` is installed. Unrecognised columns show a review and mapping screen. Scanned PDFs are marked for review because this demo does not run OCR.
 
-| Role | SSO ID | Password | Department / Badge |
-|---|---|---|---|
-| 🛡️ **R4C Grid Administrator** | `r4c.admin` | `R4C@CipherCrew2026` | Cyber Security Operations Lead (`R4C-CC-ADMIN-01`) |
-| 👮 **Station House Officer (SHO)** | `sho.r4c` | `R4CPolice@2026` | Rajasthan Police (`RJ-R4C-SHO-101`) |
-| 🔍 **Investigating Officer (IO)** | `io.r4c` | `R4CInvestigate@2026` | Rajasthan Police (`RJ-R4C-IO-8812`) |
-| 📝 **Duty Officer (DO)** | `do.r4c` | `R4CDuty@2026` | Roznamcha / Police Station (`RJ-R4C-DO-4421`) |
-| 🔬 **Forensic Specialist** | `cyber.expert` | `R4CCyber@2026` | RFSL / Cyber Forensics (`RFSL-R4C-552`) |
-| ⚖️ **Public Prosecutor** | `prosecutor.r4c` | `R4CLegal@2026` | Prosecution Department (`DP-R4C-991`) |
-| 🏛️ **Judicial Magistrate** | `judge.court` | `R4CJuris@2026` | Rajasthan Judiciary (`RHJS-R4C-2026`) |
-| 🌐 **Citizen / Public** | `citizen.r4c` | `Citizen@2026` | Public Reporting (`JAN-AADHAAR-R4C`) |
+For PDF and legacy XLS extraction install the optional parsers: `python -m pip install pdfplumber xlrd`. The local parser server binds to `127.0.0.1` only. The optional FastAPI service is in `backend/`; install `backend/requirements.txt`, then run `uvicorn backend.main:app --reload --port 8000` for its API health endpoint.
 
-*Default pre-filled captcha code: `639256` (supports audio captcha voice output and refresh).*
+## Demo walkthrough
 
----
+1. Open **Upload & Intake**, enter or keep the synthetic victim complaint, then choose **Load demo case**.
+2. Watch intake distribute the sample evidence into transactions, derived accounts, mule flags, complaint-UTR trail, and infrastructure intelligence.
+3. Open **Mule Detector** and select an account to review the rules and supporting transaction evidence.
+4. Open **Money Trail** to inspect the victim UTR's directed hop chain.
+5. Open **Domains & IPs** to see cached public-source style demo findings and shared infrastructure.
+6. Open **Reports** to print or save the case summary as PDF from the browser.
 
-## 🚀 Getting Started
+## Safeguards and explainability
 
-```bash
-# Install dependencies
-npm install
+Every risk flag is a rule with a plain-language explanation and transaction evidence references. All names, accounts, transactions, domains, and addresses are synthetic. The demo makes no bank connections, account actions, active probes, or non-public data requests. Network attribution is indicative only and cannot establish a person's identity or location. The optional API stores demo transactions in SQLite and exposes no external intelligence lookups.
 
-# Start Vite local development server
-npm run dev
+## Structure
 
-# Build for production
-npm run build
+```text
+TraceGrid/
+  index.html          Offline-first single-page investigation workspace
+  app.js              Intake, sample case, table, trail, risk and report UI
+  styles.css          Responsive dark cyber-intelligence theme
+  serve.py            Local review server
+  backend/main.py     Optional FastAPI + SQLite API
+  backend/requirements.txt
 ```
