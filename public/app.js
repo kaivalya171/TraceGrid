@@ -17,6 +17,16 @@ const api = path => {
   return path;
 };
 
+function arrayBufferToBase64(buffer) {
+  let binary = '';
+  let bytes = new Uint8Array(buffer);
+  let len = bytes.byteLength;
+  for (let i = 0; i < len; i += 8192) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 8192, len)));
+  }
+  return btoa(binary);
+}
+
 // TraceGrid intake is the single source of case evidence for every workspace page.
 const $ = s => document.querySelector(s),
       state = {
@@ -2981,6 +2991,9 @@ function intelPage() {
 }
 
 function otherPage() {
+  if (state.page === 'blockchain' && window.BlockchainIcjsModule?.renderBlockchainPage) {
+    return window.BlockchainIcjsModule.renderBlockchainPage();
+  }
   if (state.page === 'relationships' && window.CrossCaseModule?.renderRelationshipsPage) {
     return window.CrossCaseModule.renderRelationshipsPage();
   }
@@ -4061,7 +4074,7 @@ async function handleParserFiles(files) {
       let payload = {
         name: file.name,
         ext: ext,
-        content: btoa(String.fromCharCode(...new Uint8Array(buffer)))
+        content: arrayBufferToBase64(buffer)
       };
 
       let resp = await fetch(api('/api/parse'), {
@@ -4117,7 +4130,8 @@ function render() {
     relationships: 'Relationships',
     timeline: 'Timeline',
     requests: 'Requests',
-    reports: 'Reports'
+    reports: 'Reports',
+    blockchain: 'Blockchain & ICJS Grid'
   };
   $('#crumbTitle').textContent = labels[state.page];
   $('.nav-item.active')?.classList.remove('active');
@@ -4151,7 +4165,8 @@ function render() {
     relationships: () => (window.CrossCaseModule?.renderRelationshipsPage ? window.CrossCaseModule.renderRelationshipsPage() : otherPage()),
     timeline: otherPage,
     requests: () => (window.LegalDraftModule?.renderRequestsPage ? window.LegalDraftModule.renderRequestsPage() : otherPage()),
-    reports: otherPage
+    reports: otherPage,
+    blockchain: () => (window.BlockchainIcjsModule?.renderBlockchainPage ? window.BlockchainIcjsModule.renderBlockchainPage() : otherPage())
   };
   $('#page').innerHTML = views[state.page]();
   wire();
@@ -4164,6 +4179,9 @@ function render() {
   }
   if (state.page === 'requests') {
     window.LegalDraftModule?.wireRequestsPage?.();
+  }
+  if (state.page === 'blockchain') {
+    window.BlockchainIcjsModule?.wireEvents?.();
   }
 }
 
@@ -4688,17 +4706,18 @@ async function handleFiles(files) {
         entry.status = 'Reading';
         entry.progress = 35;
         render();
+        let buffer = await file.arrayBuffer();
         let payload = {
           name: file.name,
           ext: entry.ext,
-          content: btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())))
+          content: arrayBufferToBase64(buffer)
         };
         let resp = await fetch(api('/api/parse'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (!resp.ok) throw Error('Local parser unavailable');
+        if (!resp.ok) throw Error('Parser service returned ' + resp.status);
         let result = await resp.json();
         entry.rawHeaders = result.headers || [];
         entry.rawRows = result.raw_rows || [];

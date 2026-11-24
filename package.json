@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "mkdir -p public && cp tracegrid.html app.js styles.css cross_case.js cross_case.css legal_requests.js legal_styles.css sample_fixture.js public/ 2>/dev/null || true && tsc -b && vite build",
+    "build": "mkdir -p public && cp tracegrid.html app.js styles.css cross_case.js cross_case.css legal_requests.js legal_styles.css sample_fixture.js blockchain.js blockchain.css public/ 2>/dev/null || true && tsc -b && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

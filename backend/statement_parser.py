@@ -476,65 +476,97 @@ def parse_xlsx_statement(data: bytes, filename: str) -> Dict[str, Any]:
     }
 
 def parse_pdf_statement(data: bytes, filename: str) -> Dict[str, Any]:
-    """Parses digital PDF using pdfplumber across all pages with wrapped narration joining."""
-    import pdfplumber
-    with pdfplumber.open(io.BytesIO(data)) as pdf:
-        full_text = "\n".join(p.extract_text() or "" for p in pdf.pages)
-        meta = extract_header_metadata(full_text)
-        
-        all_tables = []
-        for page in pdf.pages:
-            tables = page.extract_tables() or []
-            for t in tables:
-                if t: all_tables.extend(t)
+    """Parses digital PDF using pdfplumber and pypdf with robust table normalization and AI fallback."""
+    full_text = ""
+    all_tables = []
+    pages_count = 1
 
-        if not all_tables:
-            # Fallback to LLM for unstructured or scanned PDF
-            from backend.llm_parser import parse_statement_with_llm
-            llm_res = parse_statement_with_llm(full_text, filename)
-            rows = llm_res.get("rows", [])
-            return {
-                "success": bool(rows),
-                "format": f"PDF · {len(pdf.pages)} pages (AI Extracted)",
-                "metadata": meta,
-                "headers": ["datetime", "from", "to", "amount", "utr", "narration"],
-                "rows": rows,
-                "raw_rows": [],
-                "count": len(rows),
-                "reconciliation": reconcile_statement(meta["opening_balance"], rows),
-                "warnings": ["Table structure not detected; extracted via Gemini LLM Engine."],
-                "quality": 88,
-                "needs_review": False
-            }
+    # 1. Try pdfplumber first for table extraction
+    try:
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            pages_count = len(pdf.pages)
+            full_text = "\n".join(p.extract_text() or "" for p in pdf.pages)
+            for page in pdf.pages:
+                tables = page.extract_tables() or []
+                for t in tables:
+                    if t: all_tables.extend(t)
+    except Exception:
+        # Fallback to pypdf for text extraction if pdfplumber fails or is unavailable
+        try:
+            import pypdf
+            reader = pypdf.PdfReader(io.BytesIO(data))
+            pages_count = len(reader.pages)
+            full_text = "\n".join(p.extract_text() or "" for p in reader.pages)
+        except Exception:
+            full_text = ""
 
+    meta = extract_header_metadata(full_text)
+
+    # 2. If tables are present, attempt structured table normalization
+    if all_tables:
         headers = [str(c or "").replace("\n", " ").strip() for c in all_tables[0]]
         header_norm = [norm_header(h) for h in headers]
         
         data_rows = []
         for r in all_tables[1:]:
             r_clean = [str(c or "").replace("\n", " ").strip() for c in r]
-            # Skip repeated header rows
             if [norm_header(c) for c in r_clean] == header_norm:
                 continue
             if any(r_clean):
                 data_rows.append(r_clean)
 
         rows, warnings, quality, needs_review = map_and_normalize_rows(headers, data_rows, filename, meta)
-        reconciliation = reconcile_statement(meta["opening_balance"], rows)
+        if rows:
+            reconciliation = reconcile_statement(meta["opening_balance"], rows)
+            return {
+                "success": True,
+                "format": f"PDF Document · {pages_count} pages",
+                "metadata": meta,
+                "headers": headers,
+                "rows": rows,
+                "raw_rows": data_rows[:15],
+                "count": len(rows),
+                "reconciliation": reconciliation,
+                "warnings": warnings,
+                "quality": quality,
+                "needs_review": needs_review
+            }
 
+    # 3. Fallback to LLM / Heuristic text parser whenever tables yield 0 rows or tables aren't detected
+    from backend.llm_parser import parse_statement_with_llm
+    llm_res = parse_statement_with_llm(full_text, filename)
+    rows = llm_res.get("rows", [])
+    if rows:
+        reconciliation = reconcile_statement(meta["opening_balance"], rows)
         return {
             "success": True,
-            "format": f"PDF Document · {len(pdf.pages)} pages",
+            "format": f"PDF · {pages_count} pages (AI Extracted)",
             "metadata": meta,
-            "headers": headers,
+            "headers": ["datetime", "from", "to", "amount", "utr", "narration"],
             "rows": rows,
-            "raw_rows": data_rows[:15],
+            "raw_rows": [],
             "count": len(rows),
             "reconciliation": reconciliation,
-            "warnings": warnings,
-            "quality": quality,
-            "needs_review": needs_review
+            "warnings": [f"Extracted via TraceGrid {llm_res.get('mode', 'AI')} Engine."],
+            "quality": 92,
+            "needs_review": False
         }
+
+    return {
+        "success": False,
+        "format": f"PDF Document · {pages_count} pages",
+        "metadata": meta,
+        "headers": [],
+        "rows": [],
+        "raw_rows": [],
+        "count": 0,
+        "reconciliation": {"status": "REVIEW", "difference": 0.0, "break_details": "No transaction records could be parsed."},
+        "warnings": ["Unable to detect transaction table or text in PDF."],
+        "quality": 20,
+        "needs_review": True,
+        "message": "Check file format or supply password if encrypted"
+    }
 
 def parse_csv_statement(data: bytes, filename: str) -> Dict[str, Any]:
     """Parses CSV or TXT statement with delimiter auto-detection and header block sniffing."""

@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import json
 import os
+import base64
 import sqlite3
 import tempfile
 from typing import List, Dict, Any, Optional
@@ -12,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.mule_detector import MuleDetector
 from backend.trail_tracer import MoneyTrailTracer
 from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm, generate_ai_trail_narrative
+from backend.statement_parser import parse_statement_bytes, merge_and_link_statements
 from backend.cross_case import (
     get_cases_payload,
     get_case_detail_payload,
@@ -96,6 +98,82 @@ def ai_parse_text(payload: Dict[str, Any] = Body(...)):
     text = payload.get("text", "")
     name = payload.get("name", "extracted_statement.txt")
     return parse_statement_with_llm(text, name)
+
+@app.get("/sample-statements")
+@app.get("/api/sample-statements")
+def get_sample_statements():
+    """Provides sample statements (Sunrise Traders + Kiran Enterprises) for intake preview."""
+    sample_pdf = ROOT / "sample_data" / "Sample_Statement_SunriseTraders.pdf"
+    sample_xlsx = ROOT / "sample_data" / "Sample_Statement_KiranEnterprises.xlsx"
+    file_results = []
+    if sample_pdf.exists():
+        with open(sample_pdf, "rb") as f:
+            file_results.append(parse_statement_bytes(f.read(), "Sample_Statement_SunriseTraders.pdf"))
+    if sample_xlsx.exists():
+        with open(sample_xlsx, "rb") as f:
+            file_results.append(parse_statement_bytes(f.read(), "Sample_Statement_KiranEnterprises.xlsx"))
+
+    merged = merge_and_link_statements(file_results)
+    detector = MuleDetector(merged.get("rows", []))
+    mules = detector.detect_all()
+
+    return {
+        "success": True,
+        "case": {
+            "caseId": "CR-2026-OCT-4287",
+            "title": "Meera Nair vs Sunrise Traders Investment Syndicate",
+            "victimName": "Meera Nair",
+            "victimAccount": "MEERA NAIR",
+            "amount": "485000",
+            "utr": "428714563201",
+            "date": "14-Oct-2026 10:42:15",
+            "bank": "Sample National Bank",
+            "mode": "IMPS"
+        },
+        "files": file_results,
+        "merged": merged,
+        "rows": merged.get("rows", []),
+        "accounts": merged.get("accounts", {}),
+        "mules": mules
+    }
+
+@app.post("/parse")
+@app.post("/api/parse")
+def parse_statement_endpoint(payload: Dict[str, Any] = Body(...)):
+    """Unified file statement parser (PDF, XLSX, CSV, TXT) with robust extraction & AI fallback."""
+    try:
+        content_b64 = payload.get("content", "")
+        data = base64.b64decode(content_b64)
+        name = Path(payload.get("name", "statement.pdf")).name
+        return parse_statement_bytes(data, name)
+    except Exception as e:
+        return {
+            "success": False,
+            "rows": [],
+            "headers": [],
+            "warnings": [f"Parser error: {str(e)}"],
+            "quality": 0,
+            "needs_review": True,
+            "message": str(e)
+        }
+
+@app.post("/statements/merge")
+@app.post("/api/statements/merge")
+def merge_statements_endpoint(payload: Dict[str, Any] = Body(...)):
+    """Merges multiple parsed statement results, cross-links transfers, and scores mules."""
+    file_results = payload.get("files", [])
+    merged = merge_and_link_statements(file_results)
+    detector = MuleDetector(merged.get("rows", []))
+    mules = detector.detect_all()
+    return {
+        "success": True,
+        "merged": merged,
+        "rows": merged.get("rows", []),
+        "accounts": merged.get("accounts", {}),
+        "total_rows": len(merged.get("rows", [])),
+        "reconciliations": merged.get("reconciliations", {}),
+        "mules": mules
+    }
 
 @app.get("/cases")
 @app.get("/api/cases")

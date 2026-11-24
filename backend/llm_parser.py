@@ -14,7 +14,7 @@ except ImportError:
     pass
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
 
 def _init_gemini_client():
     if not GEMINI_API_KEY or GEMINI_API_KEY == "your_gemini_api_key_here":
@@ -140,34 +140,72 @@ Provide a structured forensic report in valid JSON with:
     return _generate_fallback_audit(case_data, top_mules)
 
 def _fallback_text_parser(text: str, filename: str) -> Dict[str, Any]:
-    """Offline heuristic extractor for unstructured statements."""
+    """Offline heuristic extractor for unstructured statements with pattern intelligence."""
     import re
+    from pathlib import Path
     lines = text.split("\n")
     rows = []
-    for i, line in enumerate(lines):
-        amounts = re.findall(r'(?:₹|INR|Rs\.?)?\s*([\d,]+\.\d{2}|[\d,]{4,})', line)
-        utrs = re.findall(r'[A-Z0-9]{12,18}', line)
-        if amounts:
-            try:
-                amt = float(amounts[0].replace(",", "").replace(" ", ""))
-                utr = utrs[0] if utrs else f"GEN-{i:04d}"
-                rows.append({
-                    "id": f"FALLBACK-{i:03d}",
-                    "datetime": "2026-08-14T10:00:00+05:30",
-                    "from": "EXTRACTED-SENDER",
-                    "to": "EXTRACTED-BENEFICIARY",
-                    "amount": amt,
-                    "direction": "debit",
-                    "utr": utr,
-                    "narration": line[:80].strip(),
-                    "source_file": filename,
-                    "source_row": f"Line {i+1}"
-                })
-            except Exception:
+    acc_label = Path(filename).stem
+    
+    ignore_keywords = {"opening balance", "closing balance", "page ", "statement of account", "customer id", "branch:", "ifsc:", "micr:", "total amount"}
+
+    for i, line in enumerate(lines, 1):
+        line_str = line.strip()
+        if not line_str or len(line_str) < 5:
+            continue
+        line_lower = line_str.lower()
+        if any(ign in line_lower for ign in ignore_keywords) and not any(k in line_lower for k in ("upi", "neft", "imps", "rtgs", "transfer", "/cr", "/dr", "cr", "dr")):
+            continue
+
+        # Look for dates
+        date_match = re.search(r'\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{2,4})\b', line_str, re.IGNORECASE)
+        date_raw = date_match.group(1) if date_match else "2026-10-14"
+
+        # Look for amounts
+        amounts = re.findall(r'(?:₹|INR|Rs\.?)?\s*([\d,]+\.\d{2}|[\d,]{4,})', line_str)
+        if not amounts:
+            continue
+
+        try:
+            amt = float(amounts[0].replace(",", "").replace(" ", ""))
+            if amt <= 0:
                 continue
+
+            # Determine direction (CR vs DR)
+            is_cr = bool(re.search(r'\b(cr|credit|deposit)\b', line_lower) or "/cr" in line_lower or " cr" in line_lower)
+            is_dr = bool(re.search(r'\b(dr|debit|withdrawal)\b', line_lower) or "/dr" in line_lower or " dr" in line_lower)
+            direction = "credit" if is_cr else "debit"
+
+            # Look for UTR / Reference
+            utrs = re.findall(r'\b[A-Z0-9]{12,18}\b', line_str)
+            utr = utrs[0] if utrs else f"REF-{i:04d}"
+
+            src = "SENDER-ACCOUNT" if direction == "credit" else acc_label
+            dst = acc_label if direction == "credit" else "BENEFICIARY-ACCOUNT"
+
+            row_id = f"FALLBACK-{i:03d}"
+            rows.append({
+                "id": row_id,
+                "row_id": row_id,
+                "datetime": date_raw if "T" in date_raw else f"{date_raw}T10:00:00",
+                "has_time": "T" in date_raw,
+                "from": src,
+                "to": dst,
+                "amount": amt,
+                "direction": direction,
+                "debit": amt if direction == "debit" else 0.0,
+                "credit": amt if direction == "credit" else 0.0,
+                "utr": utr,
+                "narration": line_str[:100],
+                "source_file": filename,
+                "source_row": f"Line {i}"
+            })
+        except Exception:
+            continue
+
     return {
-        "success": True,
-        "rows": rows[:50],
+        "success": bool(rows),
+        "rows": rows[:100],
         "mode": "deterministic-extractor",
         "count": len(rows)
     }
