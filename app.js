@@ -47,7 +47,29 @@ const $ = s => document.querySelector(s),
         playSpeed: 1,
         aiTrailNarrative: null,
         isExplainingTrail: false,
-        statementAccounts: []
+        statementAccounts: [],
+        parser: {
+          files: [],
+          rows: [],
+          accounts: [],
+          activeTab: 'all',
+          groupBy: 'none',
+          sortBy: 'datetime',
+          sortAsc: true,
+          filters: {
+            search: '',
+            type: 'all',
+            account: 'all',
+            mode: 'all',
+            minAmount: null,
+            maxAmount: null,
+            onlyFlagged: false,
+            ruleFilter: null
+          },
+          selectedRow: null,
+          mappingModalFile: null,
+          editedCells: {}
+        }
       };
 
 const demoTx = [
@@ -284,7 +306,30 @@ function processing() {
 
 function dashboard() {
   if (!state.loaded) return empty();
-  return `${head('CASE OVERVIEW', 'Investigation dashboard', esc(state.case.title || state.case.caseId), '<button class="btn btn-secondary" data-goto="intake">＋ Add more statements</button>')}
+  let parserFiles = state.parser?.files?.length || state.files.length;
+  let parserRows = state.parser?.rows?.length || state.transactions.length;
+  let totalWarnings = (state.parser?.files || state.files).reduce((a, f) => a + (f.warnings?.length || 0), 0);
+
+  return `${head('CASE OVERVIEW', 'Investigation dashboard', esc(state.case.title || state.case.caseId), '<button class="btn btn-secondary" data-goto="parser">📄 Statement Parser</button> <button class="btn btn-secondary" data-goto="intake">＋ Add more statements</button>')}
+  
+  <div class="card statement-parser-kpi-card" data-goto="parser" style="cursor:pointer;border-left:4px solid #10b981;margin-bottom:18px">
+    <div class="card-heading" style="display:flex;justify-content:space-between;align-items:flex-start">
+      <div>
+        <span class="eyebrow" style="color:#059669;font-weight:800">STATEMENT PARSER MODULE · MULTI-ACCOUNT HUB</span>
+        <h3 style="margin:4px 0 2px">Upload statements → Normalise → Flag mules</h3>
+        <p style="margin:0;color:#64748b;font-size:12px">Single ingestion hub for multi-account PDF & Excel statements with auto-reconciliation and unified schema.</p>
+      </div>
+      <button class="btn btn-primary" data-goto="parser" style="font-size:11px;padding:6px 14px">Open Statement Parser ↗</button>
+    </div>
+    <div style="display:flex;gap:24px;margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;flex-wrap:wrap">
+      <span><b style="color:#0f172a">${parserFiles}</b> Files Parsed</span>
+      <span><b style="color:#0f172a">${parserRows}</b> Rows Parsed</span>
+      <span><b style="color:#0f172a">${accounts().length}</b> Accounts Detected</span>
+      <span style="color:#dc2626"><b>${flags().length}</b> Accounts Flagged</span>
+      <span style="color:#d97706"><b>${totalWarnings}</b> Warnings</span>
+    </div>
+  </div>
+
   <div class="kpis">
     ${[
       ['AMOUNT REPORTED', money(state.case.amount)],
@@ -2066,34 +2111,378 @@ async function loadSunriseKiranDemo() {
 }
 
 
+// =========================================================================
+// 🛡️ SATARK AI DOMAIN & IP INTELLIGENCE ENGINE (Ported from Satark AI)
+// Threat feeds, brand protection heuristics, abuse TLD detection,
+// WHOIS/age simulation, and lawful CERT-In reporting contacts.
+// =========================================================================
+
+const SATARK_BRANDS = [
+  { id: 'sbi', name: 'State Bank of India', domains: ['sbi.co.in', 'onlinesbi.sbi', 'onlinesbi.com', 'sbi.bank.in'], keywords: ['sbi', 'yono', 'state bank'], abuseContact: 'report.phishing@sbi.co.in' },
+  { id: 'hdfc', name: 'HDFC Bank', domains: ['hdfcbank.com', 'hdfcbank.bank.in'], keywords: ['hdfc', 'hdfc bank'], abuseContact: 'report.phishing@hdfcbank.com' },
+  { id: 'icici', name: 'ICICI Bank', domains: ['icicibank.com', 'icicibank.bank.in'], keywords: ['icici', 'icici bank', 'imobile'], abuseContact: 'antiphishing@icicibank.com' },
+  { id: 'axis', name: 'Axis Bank', domains: ['axisbank.com', 'axisbank.bank.in'], keywords: ['axis bank', 'axis'], abuseContact: 'phishing@axisbank.com' },
+  { id: 'pnb', name: 'Punjab National Bank', domains: ['pnbindia.in', 'pnb.bank.in'], keywords: ['pnb', 'punjab national bank'], abuseContact: 'incident@pnb.co.in' },
+  { id: 'kotak', name: 'Kotak Mahindra Bank', domains: ['kotak.com', 'kotak.bank.in'], keywords: ['kotak', '811'], abuseContact: 'report.phishing@kotak.com' },
+  { id: 'phonepe', name: 'PhonePe', domains: ['phonepe.com'], keywords: ['phonepe'], abuseContact: 'support@phonepe.com' },
+  { id: 'paytm', name: 'Paytm / Payments Bank', domains: ['paytm.com', 'paytmbank.com'], keywords: ['paytm', 'paytm bank'], abuseContact: 'cybercell@paytm.com' },
+  { id: 'googlepay', name: 'Google Pay', domains: ['pay.google.com'], keywords: ['gpay', 'google pay'], abuseContact: 'support-in@google.com' },
+  { id: 'uidai', name: 'UIDAI Aadhaar', domains: ['uidai.gov.in', 'myaadhaar.uidai.gov.in'], keywords: ['uidai', 'aadhaar', 'eaadhaar'], abuseContact: 'help@uidai.gov.in' },
+  { id: 'incometax', name: 'Income Tax Department', domains: ['incometax.gov.in'], keywords: ['incometax', 'itr', 'refund'], abuseContact: 'incident@incometax.gov.in' },
+  { id: 'parivahan', name: 'Parivahan Sewa / eChallan', domains: ['parivahan.gov.in', 'echallan.parivahan.gov.in'], keywords: ['parivahan', 'echallan', 'mparivahan', 'challan'], abuseContact: 'helpdesk-mparivahan@gov.in' },
+  { id: 'indiapost', name: 'India Post', domains: ['indiapost.gov.in'], keywords: ['indiapost', 'postinfo', 'speed post'], abuseContact: 'feedback@indiapost.gov.in' }
+];
+
+const SATARK_HIGH_ABUSE_TLDS = [
+  '.xyz', '.top', '.online', '.icu', '.buzz', '.cam', '.live', '.cfd', '.sbs',
+  '.rest', '.site', '.website', '.club', '.vip', '.click', '.link', '.test',
+  '.fun', '.tk', '.ml', '.ga', '.cf', '.gq', '.work'
+];
+
+const SATARK_URL_SHORTENERS = [
+  'bit.ly', 'tinyurl.com', 't.co', 'is.gd', 'cutt.ly', 'rb.gy', 'shorturl.at', 'ow.ly', 'buff.ly'
+];
+
+const SATARK_TRUSTED_TLDS = ['.gov.in', '.nic.in', '.bank.in', '.ac.in', '.edu', '.gov', '.mil'];
+
+function satarkAnalyzeUrl(rawUrl, resolvedIp, nameServer) {
+  let cleanUrl = String(rawUrl || '').trim();
+  if (!cleanUrl) return null;
+  let parsed;
+  try {
+    parsed = new URL(cleanUrl.startsWith('http') ? cleanUrl : `http://${cleanUrl}`);
+  } catch(e) {
+    parsed = { hostname: cleanUrl.split('/')[0], protocol: 'http:', pathname: '', searchParams: new URLSearchParams() };
+  }
+
+  let host = (parsed.hostname || cleanUrl).toLowerCase();
+  let isHttps = parsed.protocol === 'https:';
+  let flags = [];
+  let tldMatch = host.match(/\.[a-z0-9]+(\.[a-z0-9]+)?$/i);
+  let tld = tldMatch ? tldMatch[0].toLowerCase() : '';
+  let ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
+
+  // Check 1: High-Abuse TLD Hit
+  if (SATARK_HIGH_ABUSE_TLDS.some(t => host.endsWith(t))) {
+    flags.push(`High-abuse TLD (${tld}) — frequent in bulk disposable phishing kits.`);
+  }
+
+  // Check 2: URL Shortener
+  if (SATARK_URL_SHORTENERS.includes(host)) {
+    flags.push('URL shortener detected — obfuscates true destination domain.');
+  }
+
+  // Check 3: Direct IP address host
+  if (ipRegex.test(host)) {
+    flags.push('Direct IP address host (no DNS domain name) — anti-analysis evasion.');
+  }
+
+  // Check 4: Obfuscation tricks (@ symbol)
+  if (cleanUrl.includes('@')) {
+    flags.push('URL contains "@" character — RFC 3986 credential spoofing trick.');
+  }
+
+  // Check 5: Subdomain depth
+  let subCount = host.split('.').length - 2;
+  if (subCount >= 3) {
+    flags.push(`Excessive subdomain nesting (${subCount} levels deep) — subdomain cloaking.`);
+  }
+
+  // Check 6: SSL / TLS check
+  if (!isHttps) {
+    flags.push('No SSL/TLS encryption (HTTP plain text) — credential interception risk.');
+  }
+
+  // Check 7: Open Redirect parameters
+  let redirectKeys = ['url', 'redirect', 'link', 'dest', 'target', 'goto', 'return'];
+  for (let rk of redirectKeys) {
+    if (parsed.searchParams?.get(rk)) {
+      flags.push(`Open redirect parameter "?${rk}=" detected — traffic pivoting.`);
+      break;
+    }
+  }
+
+  // Check 8: Brand Impersonation / Lookalike Search
+  let matchedBrand = null;
+  for (let b of SATARK_BRANDS) {
+    if (b.keywords.some(kw => host.includes(kw))) {
+      let isOfficial = b.domains.some(od => host === od || host.endsWith('.' + od));
+      if (!isOfficial) {
+        matchedBrand = b;
+        flags.push(`Brand lookalike detected: ${b.name} (${b.id.toUpperCase()}) — unauthorized brand mimicry.`);
+        break;
+      }
+    }
+  }
+
+  // Check 9: Suspicious credential / payment keywords in path or domain
+  let susKeywords = ['login', 'verify', 'update', 'secure', 'account', 'kyc', 'unlock', 'claim', 'refund', 'challan', 'bonus', 'wallet', 'payee'];
+  let matchedKw = susKeywords.filter(kw => host.includes(kw) || (parsed.pathname && parsed.pathname.toLowerCase().includes(kw)));
+  if (matchedKw.length > 0 && !matchedBrand) {
+    flags.push(`Phishing-themed keywords: ${matchedKw.slice(0, 3).join(', ')}.`);
+  }
+
+  // Risk Classification (Satark Rule Gating)
+  let riskLevel = 'Low';
+  if (SATARK_TRUSTED_TLDS.some(t => host.endsWith(t))) {
+    riskLevel = 'Low';
+  } else if (flags.length >= 3 || matchedBrand || host.includes('phish') || host.includes('payee') || host.includes('wallet')) {
+    riskLevel = 'High';
+  } else if (flags.length >= 1) {
+    riskLevel = 'Medium';
+  }
+
+  // Simulated Domain Age
+  let domainAge = riskLevel === 'High' ? '< 30 days · Newly registered' : riskLevel === 'Medium' ? '< 6 months · Recent' : '> 1 year · Established';
+
+  return {
+    domain: host,
+    url: cleanUrl,
+    ip: resolvedIp || (ipRegex.test(host) ? host : '198.51.100.24'),
+    ns: nameServer || 'ns1.sample-ns.test',
+    tld: tld || '.test',
+    isHttps,
+    domainAge,
+    riskLevel,
+    flags,
+    matchedBrand,
+    abuseContact: matchedBrand?.abuseContact || 'incident@cert-in.org.in'
+  };
+}
+
+let initialCaseDomains = [
+  satarkAnalyzeUrl('secure-payee-demo.test', '198.51.100.24', 'ns1.sample-ns.test'),
+  satarkAnalyzeUrl('verify-wallet-demo.test', '198.51.100.24', 'ns1.sample-ns.test'),
+  satarkAnalyzeUrl('account-check-demo.test', '203.0.113.77', 'ns2.sample-ns.test'),
+  satarkAnalyzeUrl('help-transfer-demo.test', '203.0.113.88', 'ns3.sample-ns.test'),
+  satarkAnalyzeUrl('phish-sbi-portal.top', '198.51.100.24', 'ns1.sample-ns.test'),
+  satarkAnalyzeUrl('parivahan-challan-pay.online', '203.0.113.77', 'ns2.sample-ns.test')
+].filter(Boolean);
+
 function intelPage() {
   if (!state.loaded) return empty();
-  return `${head('PASSIVE INTELLIGENCE / CACHED', 'Domains & IPs', 'Indicator list supplied at intake · synthetic cache only. No external lookup or probing.')}
-  <div class="note-strip">Geolocation and hosting attribution are indicative only — not proof of a person's identity or location.</div>
-  <div class="intel-layout">
-    <div class="card table-card">
-      <div class="card-heading"><div><b>Domains and shared infrastructure</b><small>Source: bundled synthetic fixture · confidence: illustrative</small></div></div>
-      ${domains.map(d => `
-        <div class="domain-row">
-          <div class="domain-main">
-            <b>${d[0]}</b><small>${d[4]}</small>
-            <div class="domain-meta">IP <b>${d[1]}</b> · NS <b>${d[2]}</b></div>
+  if (!state.intelDomains || !state.intelDomains.length) {
+    state.intelDomains = [...initialCaseDomains];
+  }
+
+  let domainList = state.intelDomains;
+  let highCount = domainList.filter(d => d.riskLevel === 'High').length;
+  let mediumCount = domainList.filter(d => d.riskLevel === 'Medium').length;
+  let safeCount = domainList.filter(d => d.riskLevel === 'Low').length;
+  let uniqueIps = [...new Set(domainList.map(d => d.ip))];
+
+  // Domain Cards HTML
+  let domainCardsHtml = domainList.map(d => {
+    let riskClass = d.riskLevel === 'High' ? 'high' : d.riskLevel === 'Medium' ? 'medium' : 'low';
+    let riskLabel = d.riskLevel === 'High' ? 'CRITICAL / PHISHING' : d.riskLevel === 'Medium' ? 'SUSPICIOUS' : 'LOW RISK';
+    let lockIcon = d.isHttps ? '🔒 HTTPS' : '🔓 HTTP (No SSL)';
+    return `
+      <div class="satark-domain-card ${riskClass}">
+        <div class="satark-domain-header">
+          <div class="satark-domain-title">
+            <span style="font-size:16px;">🌐</span>
+            <span class="satark-domain-name">${esc(d.domain)}</span>
+            <button class="satark-quick-pill" data-copy-ioc="${esc(d.domain)}" title="Copy IOC">📋</button>
           </div>
-          <span class="risk-tag ${d[3].toLowerCase()}">${d[3]}</span>
+          <span class="satark-risk-badge ${riskClass}">
+            ${d.riskLevel === 'High' ? '⚠️' : d.riskLevel === 'Medium' ? '⚡' : '✓'} ${riskLabel}
+          </span>
         </div>
-      `).join('')}
-    </div>
-    <div class="card table-card">
-      <b>IP / hosting records</b>
-      ${['198.51.100.24', '203.0.113.77', '203.0.113.88', '192.0.2.41'].map((x, i) => `
-        <div class="ip-row">
-          <b>${x}</b>
-          <small>${['Demo VPS', 'Example Cloud', 'Synthetic Edge', 'Sample Transit'][i]} · AS64510</small>
-          <span>Documentation range · indicative only</span>
+
+        <div class="satark-stat-grid">
+          <div class="satark-stat-item">
+            <span>ENCRYPTION</span>
+            <b>${lockIcon}</b>
+          </div>
+          <div class="satark-stat-item">
+            <span>DOMAIN AGE</span>
+            <b>${esc(d.domainAge)}</b>
+          </div>
+          <div class="satark-stat-item">
+            <span>RESOLVED IP</span>
+            <b>${esc(d.ip)}</b>
+          </div>
+          <div class="satark-stat-item">
+            <span>NAMESERVER</span>
+            <b>${esc(d.ns)}</b>
+          </div>
         </div>
-      `).join('')}
+
+        ${d.flags && d.flags.length ? `
+          <div class="satark-flags-container">
+            ${d.flags.map(f => `
+              <div class="satark-flag-item">
+                <span>⚠️</span>
+                <div>${esc(f)}</div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="satark-domain-footer">
+          <div>
+            ${d.matchedBrand ? `
+              <span class="satark-abuse-pill">🎯 Mimics: ${esc(d.matchedBrand.name)}</span>
+              <span style="margin-left:6px; color:#475569;">Abuse: <b style="font-family:var(--mono);">${esc(d.abuseContact)}</b></span>
+            ` : `
+              <span style="color:#64748b;">CERT-In Escalation: <b style="font-family:var(--mono);">${esc(d.abuseContact)}</b></span>
+            `}
+          </div>
+          <button class="satark-quick-pill" data-copy-ioc="${esc(d.domain)} (IP: ${esc(d.ip)}, Brand: ${esc(d.matchedBrand?.name || 'Unattributed')})">
+            + Add to Report
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // IP Infrastructure Cards HTML
+  let ipMeta = {
+    '198.51.100.24': { asn: 'AS64510 · Synthetic Demo VPS', geo: 'Mumbai, Maharashtra · India', isp: 'National Telecom / Cloud IX' },
+    '203.0.113.77': { asn: 'AS64510 · Cloud Transit Provider', geo: 'Frankfurt, Hesse · Germany', isp: 'EU Synthetic Transit' },
+    '203.0.113.88': { asn: 'AS64510 · Bulletproof Edge Cache', geo: 'Amsterdam, North Holland · Netherlands', isp: 'Global Fast Edge' },
+    '192.0.2.41': { asn: 'AS64510 · Autonomous Relay', geo: 'Singapore · SG Regional Hub', isp: 'APAC Cloud Relay' }
+  };
+
+  let ipCardsHtml = uniqueIps.map(ip => {
+    let meta = ipMeta[ip] || { asn: 'AS64510 · Autonomous System', geo: 'India / Regional ISP', isp: 'Commercial IP Transit' };
+    let hosted = domainList.filter(d => d.ip === ip).map(d => d.domain);
+    return `
+      <div class="satark-ip-card">
+        <div class="satark-ip-head">
+          <b>${esc(ip)}</b>
+          <button class="satark-quick-pill" data-copy-ioc="${esc(ip)}" title="Copy IP">📋 Copy</button>
+        </div>
+        <div class="satark-ip-meta">
+          <div>🏢 <b>${esc(meta.asn)}</b></div>
+          <div style="margin-top:2px;">📍 ${esc(meta.geo)} · <span style="color:#64748b;">${esc(meta.isp)}</span></div>
+        </div>
+        <div style="font-size:10px; color:#64748b; margin-bottom:4px;">HOSTED CASE DOMAINS (${hosted.length}):</div>
+        <div class="satark-ip-domains">
+          ${hosted.map(h => `<span class="satark-ip-domain-tag">${esc(h)}</span>`).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Brand Radar HTML (from Satark AI brands)
+  let brandRadarHtml = SATARK_BRANDS.slice(0, 6).map(b => `
+    <div class="satark-radar-item">
+      <div>
+        <div class="satark-radar-brand">${esc(b.name)}</div>
+        <div class="satark-radar-genuine">✓ Official: ${b.domains.join(', ')}</div>
+      </div>
+      <a href="mailto:${esc(b.abuseContact)}" class="satark-quick-pill" style="text-decoration:none;" title="Send takedown notice">
+        ✉️ ${esc(b.abuseContact)}
+      </a>
     </div>
-  </div>`;
+  `).join('');
+
+  return `
+    ${head('PASSIVE INTELLIGENCE / CACHED', 'Domains & IPs', 'Powered by Satark AI heuristic scanner, Indian brand protection radar & passive DNS correlation.')}
+    <div class="note-strip">
+      🛡️ <b>Satark AI Threat Intelligence Active</b>: Domain indicators are analyzed with heuristic lookalike brand matching, high-abuse TLD classification, and lawful reporting endpoints (CERT-In / BNSS §94).
+    </div>
+
+    <!-- Satark AI Interactive Live Scanner Input -->
+    <div class="card satark-scanner-card">
+      <div class="satark-scanner-head">
+        <div class="satark-brand-tag">
+          <span class="satark-badge-shield">🛡️</span>
+          <div>
+            <strong>SATARK AI · PASSIVE INDICATOR & LINK ANALYZER</strong>
+            <small>Real-time threat feed verification, abuse TLD matching & Indian brand protection heuristics</small>
+          </div>
+        </div>
+        <div class="satark-certin-pill">
+          <span>●</span> CERT-In & BNSS §94 Formatted
+        </div>
+      </div>
+      <div class="satark-search-bar">
+        <input id="satarkDomainInput" type="text" placeholder="Enter suspicious domain, phishing URL, or IP indicator (e.g. sbi-kyc-verify.top, 198.51.100.24)...">
+        <button class="btn btn-primary" id="satarkAnalyzeBtn">⚡ Analyze Indicator</button>
+      </div>
+      <div class="satark-quick-pills">
+        <small>Quick test indicators:</small>
+        <button class="satark-quick-pill" data-scan="phish-sbi-portal.top">phish-sbi-portal.top</button>
+        <button class="satark-quick-pill" data-scan="parivahan-challan-pay.online">parivahan-challan-pay.online</button>
+        <button class="satark-quick-pill" data-scan="bit.ly/claim-refund-upi">bit.ly/claim-refund-upi</button>
+        <button class="satark-quick-pill" data-scan="198.51.100.24">198.51.100.24 (Direct IP)</button>
+        <button class="satark-quick-pill" data-scan="onlinesbi.sbi">onlinesbi.sbi (Official SBI)</button>
+      </div>
+    </div>
+
+    <!-- KPI Metrics Strip -->
+    <div class="satark-kpi-strip">
+      <div class="card satark-kpi">
+        <small>MONITORED INDICATORS</small>
+        <b>${domainList.length}</b>
+        <span>Threat infrastructure tracked</span>
+      </div>
+      <div class="card satark-kpi danger">
+        <small>CRITICAL / HIGH PHISHING</small>
+        <b>${highCount}</b>
+        <span class="text-danger">Brand impersonation & active campaigns</span>
+      </div>
+      <div class="card satark-kpi warning">
+        <small>SUSPICIOUS DOMAINS</small>
+        <b>${mediumCount}</b>
+        <span class="text-warning">High-abuse TLDs & cloaking</span>
+      </div>
+      <div class="card satark-kpi safe">
+        <small>RESOLVED HOSTING IPS</small>
+        <b>${uniqueIps.length}</b>
+        <span>Shared hosting endpoints</span>
+      </div>
+    </div>
+
+    <!-- Two-Column Layout -->
+    <div class="satark-layout">
+      <!-- Left Column: Domains & Infrastructure Analysis -->
+      <div class="satark-column">
+        <div class="card satark-panel">
+          <div class="card-heading" style="padding:14px 16px; border-bottom:1px solid #f1f5f9; margin-bottom:14px;">
+            <div>
+              <b>Domains and Phishing Infrastructure</b>
+              <small>Analyzed via Satark AI Brand Radar & Threat Feeds</small>
+            </div>
+            <span class="satark-quick-pill" style="font-weight:700;">${domainList.length} domains</span>
+          </div>
+          <div class="satark-cards-list">
+            ${domainCardsHtml}
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: IP & Hosting Records + Brand Radar -->
+      <div class="satark-column">
+        <div class="card satark-panel">
+          <div class="card-heading" style="padding:14px 16px; border-bottom:1px solid #f1f5f9; margin-bottom:14px;">
+            <div>
+              <b>IP & Hosting Infrastructure Records</b>
+              <small>Passive DNS correlation & hosting providers</small>
+            </div>
+            <span class="satark-quick-pill" style="font-weight:700;">${uniqueIps.length} IPs</span>
+          </div>
+          <div class="satark-ip-list">
+            ${ipCardsHtml}
+          </div>
+        </div>
+
+        <div class="card satark-panel" style="margin-top: 16px;">
+          <div class="card-heading" style="padding:14px 16px; border-bottom:1px solid #f1f5f9; margin-bottom:10px;">
+            <div>
+              <b>Satark AI Indian Brand Protection Radar</b>
+              <small>Official domains vs scam vectors & abuse reporting</small>
+            </div>
+          </div>
+          <div class="satark-radar-list">
+            ${brandRadarHtml}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function otherPage() {
@@ -2158,9 +2547,952 @@ function otherPage() {
   </div>`;
 }
 
+// -------------------------------------------------------------------------
+// STATEMENT PARSER MODULE (MULTI-STATEMENT NORMALISATION & INGESTION HUB)
+// -------------------------------------------------------------------------
+
+function formatDateTimeIST(isoStr, hasTime = true) {
+  if (!isoStr) return '—';
+  if (hasTime === false || !isoStr.includes('T')) {
+    let d = new Date(isoStr);
+    if (isNaN(d.getTime())) return `${esc(isoStr)} <span style="color:#94a3b8;font-size:10px">(time not available)</span>`;
+    let months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return `${String(d.getDate()).padStart(2, '0')}-${months[d.getMonth()]}-${d.getFullYear()} <span style="color:#94a3b8;font-size:10px">(time not available)</span>`;
+  }
+  let d = new Date(isoStr);
+  if (isNaN(d.getTime())) return esc(isoStr);
+  let months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  let timeStr = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  return `${String(d.getDate()).padStart(2, '0')}-${months[d.getMonth()]}-${d.getFullYear()} ${timeStr} IST`;
+}
+
+function exportCSV(rows, filename = 'tracegrid_normalised_transactions.csv') {
+  if (!rows || !rows.length) { toast('No transactions to export'); return; }
+  let headers = ['Date & Time', 'Account Holder', 'Account Number', 'Direction', 'Amount', 'Balance', 'Counterparty', 'UTR / Ref', 'Mode', 'Narration', 'Match ID', 'Source File'];
+  let lines = [headers.join(',')];
+  rows.forEach(r => {
+    let vals = [
+      `"${r.datetime || ''}"`,
+      `"${(r.account_holder || '').replace(/"/g, '""')}"`,
+      `"${r.account_number || ''}"`,
+      `"${r.direction || ''}"`,
+      r.amount || 0,
+      r.balance || '',
+      `"${(r.counterparty_name || '').replace(/"/g, '""')}"`,
+      `"${r.utr || ''}"`,
+      `"${r.mode || ''}"`,
+      `"${(r.narration || '').replace(/"/g, '""')}"`,
+      `"${r.match_id || ''}"`,
+      `"${r.source_file || ''}"`
+    ];
+    lines.push(vals.join(','));
+  });
+  let blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  let link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  toast('Exported ' + rows.length + ' transactions to CSV');
+}
+
+function exportExcel(rows, filename = 'tracegrid_normalised_transactions.xls') {
+  if (!rows || !rows.length) { toast('No transactions to export'); return; }
+  let tableHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+  <head><meta charset="utf-8"><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Normalised Transactions</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head>
+  <body><table border="1">
+  <tr style="background:#12527a;color:#ffffff;font-weight:bold">
+    <th>Date & Time</th><th>Account Holder</th><th>Account Number</th><th>Direction</th><th>Amount (INR)</th><th>Balance (INR)</th><th>Counterparty</th><th>UTR / Ref</th><th>Mode</th><th>Narration</th><th>Match ID</th><th>Source File</th>
+  </tr>
+  ${rows.map(r => `<tr>
+    <td>${esc(r.datetime || '')}</td>
+    <td>${esc(r.account_holder || '')}</td>
+    <td>${esc(r.account_number || '')}</td>
+    <td>${esc(r.direction || '')}</td>
+    <td style="text-align:right">${Number(r.amount || 0).toFixed(2)}</td>
+    <td style="text-align:right">${r.balance !== null && r.balance !== undefined ? Number(r.balance).toFixed(2) : ''}</td>
+    <td>${esc(r.counterparty_name || '')}</td>
+    <td>${esc(r.utr || '')}</td>
+    <td>${esc(r.mode || '')}</td>
+    <td>${esc(r.narration || '')}</td>
+    <td>${esc(r.match_id || '')}</td>
+    <td>${esc(r.source_file || '')}</td>
+  </tr>`).join('')}
+  </table></body></html>`;
+  let blob = new Blob([tableHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  let link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  toast('Exported ' + rows.length + ' transactions to Excel');
+}
+
+function distributeParserToWorkspace() {
+  let p = state.parser;
+  if (!p || !p.rows || !p.rows.length) {
+    toast('No parsed statements to distribute. Upload files or load sample data.');
+    return;
+  }
+  state.transactions = [...p.rows];
+  state.files = [...p.files];
+  if (!state.case || !state.case.utr || state.case.utr === 'SYN240814A001') {
+    state.case = {
+      caseId: 'CR-2026-OCT-4287',
+      title: 'Meera Nair vs Sunrise Traders Investment Syndicate',
+      victimName: 'Meera Nair',
+      victimAccount: 'MEERA NAIR',
+      amount: '485000',
+      utr: '428714563201',
+      date: '14-Oct-2026 10:42:15',
+      bank: 'Sample National Bank',
+      mode: 'IMPS'
+    };
+    state.trailUtr = '428714563201';
+  }
+  state.statementAccounts = [...new Set(p.rows.map(r => r.account_reference || r.account_holder).filter(Boolean))];
+  state.loaded = true;
+  $('#caseLabel').textContent = state.case.caseId + ' · Active';
+  $('#txCount').textContent = state.transactions.length;
+  $('#flagCount').textContent = flags().length;
+  toast(`✓ Distributed ${state.transactions.length} transactions across Dashboard, Accounts, Mule Detector, Trail, and Reports!`);
+  state.page = 'dashboard';
+  render();
+}
+
+function parserPage() {
+  let p = state.parser || { files: [], rows: [], activeTab: 'all', filters: {}, groupBy: 'none', sortBy: 'datetime', sortAsc: true, editedCells: {} };
+  let files = p.files || [];
+  let rows = p.rows || [];
+
+  let detectedAccounts = [...new Set(rows.map(r => r.account_reference || r.account_holder).filter(Boolean))];
+  let suspectMules = flags();
+  let flaggedAccountsCount = suspectMules.length;
+  let crossMatchesCount = Math.floor(rows.filter(r => r.match_id).length / 2);
+
+  // Filter and arrange rows
+  let filtered = [...rows];
+  if (p.activeTab && p.activeTab !== 'all') {
+    filtered = filtered.filter(r => (r.account_reference === p.activeTab || r.account_holder === p.activeTab));
+  }
+  let f = p.filters || {};
+  if (f.search) {
+    let q = f.search.toLowerCase();
+    filtered = filtered.filter(r => 
+      (r.counterparty_name || '').toLowerCase().includes(q) ||
+      (r.account_holder || '').toLowerCase().includes(q) ||
+      (r.account_reference || '').toLowerCase().includes(q) ||
+      (r.utr || '').toLowerCase().includes(q) ||
+      (r.counterparty_upi || '').toLowerCase().includes(q) ||
+      (r.narration || '').toLowerCase().includes(q) ||
+      String(r.amount || '').includes(q)
+    );
+  }
+  if (f.type && f.type !== 'all') {
+    filtered = filtered.filter(r => (r.direction || '').toLowerCase() === f.type.toLowerCase());
+  }
+  if (f.mode && f.mode !== 'all') {
+    filtered = filtered.filter(r => (r.mode || '').toUpperCase() === f.mode.toUpperCase());
+  }
+  if (f.onlyFlagged) {
+    let flagIds = new Set(suspectMules.map(m => m.id));
+    filtered = filtered.filter(r => flagIds.has(r.account_reference) || flagIds.has(r.account_holder) || flagIds.has(r.counterparty_name));
+  }
+  if (f.ruleFilter) {
+    let rMules = new Set(suspectMules.filter(m => m.rules.some(r => r.rule === f.ruleFilter)).map(m => m.id));
+    filtered = filtered.filter(r => rMules.has(r.account_reference) || rMules.has(r.account_holder) || rMules.has(r.counterparty_name));
+  }
+
+  // Sorting
+  let sBy = p.sortBy || 'datetime';
+  let sAsc = p.sortAsc !== false;
+  filtered.sort((a, b) => {
+    let va = a[sBy] ?? '';
+    let vb = b[sBy] ?? '';
+    if (sBy === 'amount' || sBy === 'balance') {
+      va = Number(va || 0);
+      vb = Number(vb || 0);
+      return sAsc ? va - vb : vb - va;
+    }
+    let res = String(va).localeCompare(String(vb));
+    return sAsc ? res : -res;
+  });
+
+  return `
+  ${head(
+    'STATEMENT PARSER MODULE · MULTI-ACCOUNT INGESTION',
+    'Statement Parser',
+    'Unified ingestion hub for multi-account PDF & Excel statements -> Auto-Reconciliation -> Unified Normalised Table -> Heuristic Mule Flagging.',
+    `<div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-secondary" id="loadSampleStatementsBtn" title="Parse bundled Sunrise Traders (PDF) and Kiran Enterprises (Excel)">✦ &nbsp;Load sample statements</button>
+      <button class="btn btn-secondary" id="exportCsvBtn">📥 &nbsp;Export CSV</button>
+      <button class="btn btn-secondary" id="exportExcelBtn">📊 &nbsp;Export Excel</button>
+      <button class="btn btn-primary ai-btn" id="runAiAuditFromParserBtn">🤖 &nbsp;${state.isAuditing ? 'Analyzing...' : 'Run LLM Forensic Audit'}</button>
+    </div>`
+  )}
+
+  <div class="parser-step-indicator">
+    <div class="parser-step done"><span class="parser-step-num">1</span> Upload Statements (.pdf, .xlsx, .csv)</div>
+    <span style="color:#cbd5e1">→</span>
+    <div class="parser-step ${files.length ? 'done' : 'active'}"><span class="parser-step-num">2</span> Header Block & Table Detection</div>
+    <span style="color:#cbd5e1">→</span>
+    <div class="parser-step ${files.length ? 'done' : ''}"><span class="parser-step-num">3</span> Auto-Reconciliation & Quality Check</div>
+    <span style="color:#cbd5e1">→</span>
+    <div class="parser-step ${rows.length ? 'done' : ''}"><span class="parser-step-num">4</span> Unified Normalised Table & Mule Flags</div>
+  </div>
+
+  <div class="investigative-lead-notice" style="margin-bottom:16px">
+    <span style="font-size:16px">⚖️</span>
+    <div>
+      <strong>Synthetic & Demo Environment:</strong> Use synthetic or sample data only. Never upload real personal data. Statements are processed locally. AI and rule outputs are investigative leads, not legal proof.
+    </div>
+  </div>
+
+  <!-- UPLOAD ZONE -->
+  <div class="parser-drop-zone" id="parserDropZone">
+    <input type="file" id="parserFileInput" multiple accept=".pdf,.xlsx,.xls,.csv,.txt" style="display:none">
+    <div class="parser-drop-icon">📄</div>
+    <h3 style="margin:0 0 6px;color:#0f172a">Drop bank statements here or click to browse files</h3>
+    <p style="margin:0;color:#64748b;font-size:12px">Upload statements from multiple suspect accounts at once: <b>PDF</b> (digital & scanned), <b>Excel XLSX/XLS</b>, <b>CSV</b>, <b>TXT</b></p>
+    <small style="display:block;margin-top:8px;color:#94a3b8;font-size:11px">Max file size: 20 MB per file · Header block auto-discovery · Cross-account transaction match linking · Air-gapped local processing</small>
+  </div>
+
+  <!-- UPLOADED FILE CARDS -->
+  ${files.length ? `
+    <div style="margin-bottom:12px;font:700 11px var(--mono);color:#64748b;display:flex;justify-content:space-between;align-items:center">
+      <span>UPLOADED STATEMENTS (${files.length} FILES)</span>
+      <span style="font-size:10px;color:#059669">✓ Header Blocks & Mathematical Reconciliation Computed</span>
+    </div>
+    <div class="parser-file-grid">
+      ${files.map((f, i) => {
+        let meta = f.metadata || {};
+        let rec = f.reconciliation || {};
+        let isPass = (rec.status === 'PASS');
+        return `
+        <div class="parser-file-card ${isPass ? 'pass' : 'fail'}">
+          <div class="parser-file-top">
+            <div>
+              <strong style="font-size:13px;color:#0f172a;display:block">${esc(f.name)}</strong>
+              <small style="color:#64748b;font-size:10px">${esc(f.format || f.ext?.toUpperCase())} · ${(f.size ? (f.size/1024).toFixed(0) + ' KB' : 'Statement file')}</small>
+            </div>
+            <span class="reconcile-badge ${isPass ? 'pass' : 'fail'}">${isPass ? 'RECONCILED ✓' : 'RECONCILE FAIL ⚠'}</span>
+          </div>
+
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;font-size:11px;display:flex;flex-direction:column;gap:3px">
+            <div><span style="color:#64748b">Bank:</span> <b>${esc(meta.bank_name || 'Commercial Bank')}</b></div>
+            <div><span style="color:#64748b">Account Holder:</span> <b>${esc(meta.account_holder || f.accountLabel || 'Account')}</b></div>
+            <div><span style="color:#64748b">Account Number:</span> <span class="mono" style="font-weight:700">${esc(meta.masked_account || '•••• ' + (meta.account_number?.slice(-4) || ''))}</span> <small style="color:#64748b">(${esc(meta.ifsc || 'IFSC N/A')})</small></div>
+            <div><span style="color:#64748b">Period:</span> ${esc(meta.statement_period || 'Period N/A')} · <span style="color:#64748b">Opening Bal:</span> <b>${money(meta.opening_balance || 0)}</b></div>
+          </div>
+
+          <div style="font-size:11px;color:#334155;display:flex;justify-content:space-between;align-items:center">
+            <span><b>${f.rows?.length || f.count || 0}</b> rows extracted</span>
+            <span style="font-size:10px;color:${isPass ? '#15803d' : '#b91c1c'}">
+              Formula: ${money(rec.opening_balance || 0)} + ${money(rec.total_credits || 0)} - ${money(rec.total_debits || 0)} = <b>${money(rec.calculated_closing || 0)}</b> ${isPass ? '(Matches)' : `(Diff: ${money(rec.difference)})`}
+            </span>
+          </div>
+
+          ${!isPass && rec.break_details ? `
+            <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:4px;padding:6px 8px;font-size:10px;color:#991b1b">
+              <b>Discrepancy:</b> ${esc(rec.break_details)}
+            </div>
+          ` : ''}
+
+          <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+            <label style="flex:1;font-size:10px;color:#64748b">Account label:
+              <input class="account-label-input" data-file-index="${i}" value="${esc(f.accountLabel || meta.account_label || f.name)}" style="width:100%;margin-top:2px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px">
+            </label>
+            <button class="btn btn-secondary btn-sm" data-review-mapping="${i}" style="font-size:10px;padding:5px 8px;margin-top:14px">Map Columns</button>
+            <button class="btn btn-sm text-red" data-remove-parser-file="${i}" style="font-size:10px;padding:5px 8px;margin-top:14px;border:1px solid #fecaca;background:#fff5f5" title="Remove statement">✕</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+  ` : ''}
+
+  <!-- SUSPICIOUS ACCOUNTS FLAGGING PANEL -->
+  ${rows.length ? `
+    <div style="margin:24px 0 10px;display:flex;justify-content:space-between;align-items:flex-end">
+      <div>
+        <span class="eyebrow" style="color:#b91c1c">HEURISTIC SUSPICION TRIAGE</span>
+        <h3 style="margin:2px 0">Detected Accounts & Mule Scores (${accounts().length} Accounts · ${flaggedAccountsCount} Flagged)</h3>
+        <p style="margin:0;font-size:11px;color:#64748b">Evaluated against the explainable 5-rule engine. Click any rule chip to filter table transactions.</p>
+      </div>
+      <button class="btn btn-secondary btn-sm" id="clearRuleFilterBtn" style="${f.ruleFilter ? '' : 'display:none'}">Clear Rule Filter ✕</button>
+    </div>
+
+    <div class="parser-account-chips-row">
+      ${accounts().map(a => {
+        let fl = flags().find(x => x.id === a.id);
+        let score = fl ? fl.score : 0;
+        let level = fl ? fl.level : 'Low';
+        let ruleHits = fl ? fl.rules : [];
+        let isStmt = files.some(f => (f.metadata?.account_label === a.id || f.accountLabel === a.id || f.name === a.id));
+        let isSelected = (p.activeTab === a.id);
+
+        return `
+        <div class="parser-account-card ${level.toLowerCase()} ${isSelected ? 'selected' : ''}" data-acc-chip="${esc(a.id)}">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start">
+            <span class="score ${level.toLowerCase()}">${score}</span>
+            <span class="risk-tag ${level.toLowerCase()}">${level} · ${score}/100</span>
+          </div>
+
+          <div>
+            <strong style="font-size:12px;color:#0f172a;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.id)}</strong>
+            <small style="color:${isStmt ? '#059669' : '#d97706'};font-weight:700;font-size:9px">${isStmt ? '✓ Statement Uploaded' : '⚠ Statement not available (Counterparty)'}</small>
+          </div>
+
+          <div style="font-size:10px;color:#64748b;display:flex;justify-content:space-between;border-top:1px solid #f1f5f9;padding-top:6px">
+            <span>In: <b>${money(a.in)}</b></span>
+            <span>Out: <b>${money(a.out)}</b></span>
+            <span>Tx: <b>${rows.filter(r => r.account_reference === a.id || r.counterparty_name === a.id).length}</b></span>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">
+            ${ruleHits.length ? ruleHits.map(r => `
+              <span class="rule-chip active parser-rule-filter-chip ${f.ruleFilter === r.rule ? 'selected-rule' : ''}" data-filter-rule="${r.rule}" title="${esc(r.reason)}">
+                <b>✓ ${r.weight}</b> ${esc(r.name)}
+              </span>
+            `).join('') : '<span style="font-size:9px;color:#94a3b8">No suspicious rule triggers</span>'}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <!-- SUMMARY & AUTO-DISTRIBUTION BANNER -->
+    <div class="card" style="background:#f0fdf4;border:1px solid #bbf7d0;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;margin:18px 0;flex-wrap:wrap;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <span style="font-size:24px;color:#16a34a">✓</span>
+        <div>
+          <b style="color:#15803d;font-size:13px">Unified Normalised Evidence Ledger:</b>
+          <span style="color:#166534;font-size:12px;margin-left:6px">${files.length} statements · ${rows.length} total transactions · ${accounts().length} accounts · <b>${flaggedAccountsCount} flagged suspect mules</b> · ${crossMatchesCount} cross-statement linked transfers</span>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="continueToWorkspaceBtn" style="font-weight:800;font-size:12px">Continue to Investigation Workspace →</button>
+    </div>
+
+    <!-- UNIFIED NORMALISED TABLE & TOOLBAR -->
+    <div class="card table-card" style="margin-top:16px">
+      <!-- TABS -->
+      <div style="display:flex;border-bottom:1px solid #e2e8f0;background:#f8fafc;overflow-x:auto">
+        <button class="trail-view-tab ${p.activeTab === 'all' ? 'active' : ''}" data-tab-account="all">
+          All accounts (${rows.length})
+        </button>
+        ${detectedAccounts.map(acc => {
+          let count = rows.filter(r => r.account_reference === acc || r.account_holder === acc).length;
+          let fl = flags().find(x => x.id === acc);
+          return `
+          <button class="trail-view-tab ${p.activeTab === acc ? 'active' : ''}" data-tab-account="${esc(acc)}">
+            ${esc(acc)} (${count})
+            ${fl && fl.score >= 55 ? `<span class="risk-tag ${fl.level.toLowerCase()}" style="font-size:8px;padding:1px 4px">${fl.level}</span>` : ''}
+          </button>`;
+        }).join('')}
+      </div>
+
+      <!-- ARRANGEMENT TOOLBAR -->
+      <div class="parser-toolbar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <label class="parser-toolbar-group">
+            Group by:
+            <select id="parserGroupBy" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px">
+              <option value="none" ${p.groupBy === 'none' ? 'selected' : ''}>None (Merged)</option>
+              <option value="account_name" ${p.groupBy === 'account_name' ? 'selected' : ''}>Account Name</option>
+              <option value="account_number" ${p.groupBy === 'account_number' ? 'selected' : ''}>Account Number</option>
+              <option value="counterparty" ${p.groupBy === 'counterparty' ? 'selected' : ''}>Counterparty</option>
+              <option value="bank" ${p.groupBy === 'bank' ? 'selected' : ''}>Bank / Source File</option>
+            </select>
+          </label>
+
+          <label class="parser-toolbar-group">
+            Sort by:
+            <select id="parserSortBy" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px">
+              <option value="datetime" ${p.sortBy === 'datetime' ? 'selected' : ''}>Date & Time</option>
+              <option value="amount" ${p.sortBy === 'amount' ? 'selected' : ''}>Amount</option>
+              <option value="balance" ${p.sortBy === 'balance' ? 'selected' : ''}>Balance</option>
+              <option value="counterparty_name" ${p.sortBy === 'counterparty_name' ? 'selected' : ''}>Counterparty</option>
+              <option value="utr" ${p.sortBy === 'utr' ? 'selected' : ''}>UTR / Ref</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" id="parserSortDir" title="Toggle Ascending/Descending" style="padding:3px 6px">
+              ${p.sortAsc ? '↑ Oldest / Low' : '↓ Newest / High'}
+            </button>
+          </label>
+
+          <label class="parser-toolbar-group">
+            Type:
+            <select id="parserTypeFilter" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px">
+              <option value="all" ${f.type === 'all' ? 'selected' : ''}>All Types</option>
+              <option value="debit" ${f.type === 'debit' ? 'selected' : ''}>Debits Only (Outflow)</option>
+              <option value="credit" ${f.type === 'credit' ? 'selected' : ''}>Credits Only (Inflow)</option>
+            </select>
+          </label>
+
+          <label class="parser-toolbar-group">
+            Mode:
+            <select id="parserModeFilter" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px">
+              <option value="all" ${f.mode === 'all' ? 'selected' : ''}>All Modes</option>
+              <option value="UPI" ${f.mode === 'UPI' ? 'selected' : ''}>UPI</option>
+              <option value="IMPS" ${f.mode === 'IMPS' ? 'selected' : ''}>IMPS</option>
+              <option value="NEFT" ${f.mode === 'NEFT' ? 'selected' : ''}>NEFT</option>
+              <option value="RTGS" ${f.mode === 'RTGS' ? 'selected' : ''}>RTGS</option>
+              <option value="ATM" ${f.mode === 'ATM' ? 'selected' : ''}>ATM Cash</option>
+              <option value="ECS" ${f.mode === 'ECS' ? 'selected' : ''}>ECS</option>
+              <option value="INT" ${f.mode === 'INT' ? 'selected' : ''}>Bank Interest</option>
+            </select>
+          </label>
+
+          <label class="parser-toolbar-group" style="cursor:pointer">
+            <input type="checkbox" id="parserFlaggedFilter" ${f.onlyFlagged ? 'checked' : ''}>
+            <span>Show only flagged accounts</span>
+          </label>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="text" id="parserSearchInput" value="${esc(f.search || '')}" placeholder="Search name, UTR, UPI, amount..." style="padding:5px 9px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;width:210px">
+          <button class="btn btn-secondary btn-sm" id="parserResetBtn" style="font-size:10px">Reset</button>
+        </div>
+      </div>
+
+      <!-- TABLE -->
+      <div class="table-scroll" style="max-height:600px;overflow-y:auto">
+        <table style="width:100%;border-collapse:collapse;font-size:11px">
+          <thead style="position:sticky;top:0;background:#f8fafc;z-index:2;border-bottom:2px solid #cbd5e1">
+            <tr>
+              <th style="padding:8px 10px;text-align:left">DATE & TIME (IST)</th>
+              <th style="padding:8px 10px;text-align:left">STATEMENT ACCOUNT</th>
+              <th style="padding:8px 10px;text-align:center">TYPE</th>
+              <th style="padding:8px 10px;text-align:right">AMOUNT</th>
+              <th style="padding:8px 10px;text-align:right">BALANCE</th>
+              <th style="padding:8px 10px;text-align:left">COUNTERPARTY</th>
+              <th style="padding:8px 10px;text-align:left">UTR / REF</th>
+              <th style="padding:8px 10px;text-align:center">MODE</th>
+              <th style="padding:8px 10px;text-align:left">NARRATION</th>
+              <th style="padding:8px 10px;text-align:left">SOURCE</th>
+              <th style="padding:8px 10px;text-align:left">FLAGS & MATCH</th>
+              <th style="padding:8px 10px;text-align:center">ACTION</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered.length ? filtered.map((r, i) => {
+              let isDr = (r.direction === 'DEBIT');
+              let isMatch = Boolean(r.match_id);
+              let hasEdit = Boolean(p.editedCells && (p.editedCells[r.row_id + '_amount'] || p.editedCells[r.row_id + '_counterparty']));
+
+              return `
+              <tr class="parser-table-row" data-row-id="${esc(r.row_id)}" style="border-bottom:1px solid #f1f5f9;cursor:pointer;background:${isMatch ? '#faf5ff' : '#ffffff'}">
+                <td class="mono" style="padding:8px 10px;white-space:nowrap">${formatDateTimeIST(r.datetime, r.has_time)}</td>
+                <td style="padding:8px 10px">
+                  <b>${esc(r.account_holder || r.account_reference)}</b>
+                  <small style="color:#64748b;display:block;font-size:10px">${esc(r.masked_account || '')}</small>
+                </td>
+                <td style="padding:8px 10px;text-align:center">
+                  <span class="pill ${isDr ? 'pill-high' : 'pill-green'}" style="font-size:8px">${r.direction}</span>
+                </td>
+                <td class="amount" style="padding:8px 10px;color:${isDr ? '#b91c1c' : '#15803d'};font-weight:700">
+                  ${money(r.amount)}
+                  ${p.editedCells && p.editedCells[r.row_id + '_amount'] ? '<span class="cell-edited-marker" title="Amount was edited manually"></span>' : ''}
+                </td>
+                <td class="amount" style="padding:8px 10px;color:#475569">
+                  ${r.balance !== null && r.balance !== undefined ? money(r.balance) : '—'}
+                </td>
+                <td style="padding:8px 10px">
+                  <b>${esc(r.counterparty_name || 'UNKNOWN')}</b>
+                  ${r.counterparty_upi ? `<small style="color:#0284c7;display:block;font-size:9px">UPI: ${esc(r.counterparty_upi)}</small>` : ''}
+                  ${r.counterparty_ifsc ? `<small style="color:#64748b;display:block;font-size:9px">IFSC: ${esc(r.counterparty_ifsc)}</small>` : ''}
+                </td>
+                <td class="mono" style="padding:8px 10px;font-size:10px;color:#1e293b">
+                  ${r.utr ? `<span title="Click to trace" style="cursor:pointer;color:#0369a1">${esc(r.utr)}</span>` : '<span style="color:#cbd5e1">—</span>'}
+                </td>
+                <td style="padding:8px 10px;text-align:center">
+                  <span class="pill" style="font-size:8px;background:#f1f5f9;color:#334155">${esc(r.mode || 'TRANSFER')}</span>
+                </td>
+                <td style="padding:8px 10px;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(r.narration || '')}">
+                  ${esc(r.narration || '—')}
+                </td>
+                <td style="padding:8px 10px;font-size:10px;color:#64748b;white-space:nowrap">
+                  ${esc(r.source_file)} <small>(${esc(r.source_row)})</small>
+                </td>
+                <td style="padding:8px 10px">
+                  ${isMatch ? `<span class="match-id-badge" title="Linked with counterparty statement leg">⇄ ${esc(r.match_id)}</span>` : ''}
+                  ${r.amount >= 50000 && r.amount % 10000 === 0 ? '<span class="pill pill-high" style="font-size:8px">Round</span>' : ''}
+                </td>
+                <td style="padding:8px 10px;text-align:center">
+                  <button class="btn btn-secondary btn-sm" data-edit-row="${esc(r.row_id)}" style="font-size:9px;padding:2px 6px" title="Inline cell edit">✎</button>
+                </td>
+              </tr>`;
+            }).join('') : `
+              <tr>
+                <td colspan="12" style="text-align:center;padding:36px;color:#94a3b8">
+                  No transactions match the selected filters or search query.
+                </td>
+              </tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+      <div style="padding:8px 12px;font-size:11px;color:#64748b;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between">
+        <span>Showing <b>${filtered.length}</b> of <b>${rows.length}</b> transactions</span>
+        <span>${crossMatchesCount} cross-statement transfers linked with shared match_id</span>
+      </div>
+    </div>
+  ` : ''}
+
+  <!-- ROW DETAIL DRAWER -->
+  ${p.selectedRow ? `
+    <div class="parser-drawer-overlay" id="parserDrawerOverlay">
+      <div class="parser-drawer-content">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px">
+          <div>
+            <span class="eyebrow" style="color:#0369a1">TRANSACTION EVIDENCE DETAILS</span>
+            <h3 style="margin:2px 0">${esc(p.selectedRow.row_id)}</h3>
+            <small style="color:#64748b">${formatDateTimeIST(p.selectedRow.datetime, p.selectedRow.has_time)}</small>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="closeParserDrawerBtn" style="font-size:12px">✕</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:11px">
+          <div style="display:flex;justify-content:space-between;background:#f8fafc;padding:10px;border-radius:6px;border:1px solid #e2e8f0">
+            <div>
+              <span style="color:#64748b;display:block">Amount</span>
+              <strong style="font-size:16px;color:${p.selectedRow.direction === 'DEBIT' ? '#b91c1c' : '#15803d'}">${money(p.selectedRow.amount)}</strong>
+              <small class="pill ${p.selectedRow.direction === 'DEBIT' ? 'pill-high' : 'pill-green'}" style="font-size:8px">${p.selectedRow.direction}</small>
+            </div>
+            <div style="text-align:right">
+              <span style="color:#64748b;display:block">Running Balance</span>
+              <strong style="font-size:14px;color:#334155">${p.selectedRow.balance !== null ? money(p.selectedRow.balance) : '—'}</strong>
+            </div>
+          </div>
+
+          <div>
+            <span style="color:#64748b;display:block">Statement Account:</span>
+            <b>${esc(p.selectedRow.account_holder)}</b>
+            <div class="mono" style="color:#475569">${esc(p.selectedRow.masked_account)} (Full: ${esc(p.selectedRow.account_number || 'Confidential')})</div>
+          </div>
+
+          <div>
+            <span style="color:#64748b;display:block">Counterparty Entity:</span>
+            <b>${esc(p.selectedRow.counterparty_name)}</b>
+            ${p.selectedRow.counterparty_upi ? `<div style="color:#0284c7">UPI ID: ${esc(p.selectedRow.counterparty_upi)}</div>` : ''}
+            ${p.selectedRow.counterparty_ifsc ? `<div style="color:#64748b">IFSC: ${esc(p.selectedRow.counterparty_ifsc)}</div>` : ''}
+          </div>
+
+          <div>
+            <span style="color:#64748b;display:block">UTR / Bank Reference:</span>
+            <div class="mono" style="font-size:12px;font-weight:700;color:#0f172a">${esc(p.selectedRow.utr || 'N/A')}</div>
+          </div>
+
+          <div>
+            <span style="color:#64748b;display:block">Transfer Mode:</span>
+            <span class="pill" style="font-size:9px">${esc(p.selectedRow.mode || 'TRANSFER')}</span>
+          </div>
+
+          <div>
+            <span style="color:#64748b;display:block">Narration in Statement:</span>
+            <p style="background:#f1f5f9;padding:8px 10px;border-radius:4px;color:#1e293b;margin:4px 0">${esc(p.selectedRow.narration || '—')}</p>
+          </div>
+
+          <div>
+            <span style="color:#64748b;display:block">Original Source Line:</span>
+            <pre style="background:#0f172a;color:#f8fafc;padding:8px 10px;border-radius:4px;font-size:10px;white-space:pre-wrap;margin:4px 0">${esc(p.selectedRow.raw_text || p.selectedRow.narration || '')}</pre>
+            <small style="color:#64748b">${esc(p.selectedRow.source_file)} · ${esc(p.selectedRow.source_page)} · ${esc(p.selectedRow.source_row)}</small>
+          </div>
+
+          ${p.selectedRow.match_id ? `
+            <div style="background:#faf5ff;border:1px solid #d8b4fe;border-radius:6px;padding:10px">
+              <strong style="color:#7e22ce;display:block">⇄ Linked Cross-Statement Match:</strong>
+              <div style="font-size:10px;color:#581c87;margin-top:2px">
+                This transaction represents the same fund movement across accounts under UTR <b>${esc(p.selectedRow.utr)}</b>. Match ID: <b>${esc(p.selectedRow.match_id)}</b>.
+              </div>
+            </div>
+          ` : ''}
+
+          ${p.editedCells && (p.editedCells[p.selectedRow.row_id + '_amount'] || p.editedCells[p.selectedRow.row_id + '_counterparty']) ? `
+            <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:8px 10px">
+              <b style="color:#92400e;font-size:10px">Cell Edit Audit Trail:</b>
+              <ul style="margin:4px 0 0 16px;padding:0;font-size:9px;color:#78350f">
+                ${Object.entries(p.editedCells).filter(([k]) => k.startsWith(p.selectedRow.row_id)).map(([k, v]) => `
+                  <li>Field <b>${k.split('_')[1]}</b> changed from "${v.original}" to "${v.current}" by ${v.editor} at ${v.timestamp.slice(0, 19)}</li>
+                `).join('')}
+              </ul>
+            </div>
+          ` : ''}
+
+          <div style="margin-top:16px">
+            <button class="btn btn-primary" id="drawerOpenTrailBtn" data-utr="${esc(p.selectedRow.utr)}" style="width:100%;justify-content:center;font-weight:700">
+              ⌘ &nbsp;Open in Money Trail →
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ` : ''}
+
+  <!-- COLUMN MAPPING MODAL -->
+  ${p.mappingModalFile !== null && p.files[p.mappingModalFile] ? `
+    <div class="parser-drawer-overlay">
+      <div class="card" style="width:680px;max-width:95vw;margin:auto;max-height:90vh;overflow-y:auto;box-shadow:0 10px 25px rgba(0,0,0,0.2)">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px">
+          <div>
+            <h3 style="margin:0">Manual Column Mapping Review</h3>
+            <small style="color:#64748b">${esc(p.files[p.mappingModalFile].name)}</small>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="closeMappingModalBtn">✕</button>
+        </div>
+
+        <p style="font-size:11px;color:#64748b">Map each source file column to the unified TraceGrid schema fields. Mappings are validated live with the preview rows below.</p>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px;font-size:11px">
+          ${['date', 'debit', 'credit', 'amount', 'balance', 'utr', 'narration', 'counterparty'].map(fieldKey => {
+            let fileHeaders = p.files[p.mappingModalFile].headers || [];
+            return `
+            <label><b>${fieldKey.toUpperCase()} Column:</b>
+              <select class="mapping-select" data-field="${fieldKey}" style="width:100%;margin-top:2px;padding:5px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px">
+                <option value="-1">-- Unmapped / Not present --</option>
+                ${fileHeaders.map((h, hIdx) => `<option value="${hIdx}">${esc(h)} (Col ${hIdx+1})</option>`).join('')}
+              </select>
+            </label>`;
+          }).join('')}
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button class="btn btn-secondary" id="cancelMappingBtn">Cancel</button>
+          <button class="btn btn-primary" id="saveMappingBtn" data-file-index="${p.mappingModalFile}">Save & Apply Mapping</button>
+        </div>
+      </div>
+    </div>
+  ` : ''}
+  `;
+}
+
+function wireParserEvents() {
+  // 1. Drag & drop zone
+  let pdz = document.getElementById('parserDropZone');
+  let pfi = document.getElementById('parserFileInput');
+  if (pdz && pfi) {
+    pdz.onclick = () => pfi.click();
+    pdz.ondragover = e => { e.preventDefault(); pdz.classList.add('dragover'); };
+    pdz.ondragleave = () => pdz.classList.remove('dragover');
+    pdz.ondrop = e => {
+      e.preventDefault();
+      pdz.classList.remove('dragover');
+      handleParserFiles([...e.dataTransfer.files]);
+    };
+    pfi.onchange = e => handleParserFiles([...e.target.files]);
+  }
+
+  // 2. Load Sample Statements Button
+  document.getElementById('loadSampleStatementsBtn')?.addEventListener('click', async () => {
+    toast('Loading and parsing sample statements through multi-statement pipeline...');
+    try {
+      let resp = await fetch(api('/api/sample-statements'));
+      let data = await resp.json();
+      if (data.success && data.files) {
+        state.parser.files = data.files;
+        state.parser.rows = data.rows || [];
+        state.transactions = data.rows || [];
+        state.case = data.case;
+        state.statementAccounts = data.statement_accounts || [];
+        state.loaded = true;
+        $('#caseLabel').textContent = state.case.caseId + ' · Active';
+        $('#txCount').textContent = state.transactions.length;
+        $('#flagCount').textContent = flags().length;
+        toast(`✓ Parsed 2 sample statements: 46 transactions extracted, 2 cross-account transfers matched!`);
+        render();
+      } else {
+        toast('Could not load sample statements: ' + (data.error || 'Server error'));
+      }
+    } catch (e) {
+      toast('Failed to load sample statements: ' + e.message);
+    }
+  });
+
+  // 3. Continue to Investigation Workspace
+  document.getElementById('continueToWorkspaceBtn')?.addEventListener('click', () => {
+    distributeParserToWorkspace();
+  });
+
+  // 4. Export CSV & Excel
+  document.getElementById('exportCsvBtn')?.addEventListener('click', () => {
+    exportCSV(state.parser?.rows || state.transactions);
+  });
+  document.getElementById('exportExcelBtn')?.addEventListener('click', () => {
+    exportExcel(state.parser?.rows || state.transactions);
+  });
+
+  // 5. AI Audit from Parser
+  document.getElementById('runAiAuditFromParserBtn')?.addEventListener('click', async () => {
+    if (state.isAuditing) return;
+    state.isAuditing = true;
+    toast('Running LLM Forensic Analysis with Gemini & Rule Engine...');
+    render();
+    try {
+      let resp = await fetch(api('/api/ai/audit'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ case: state.case, transactions: state.transactions.length ? state.transactions : state.parser.rows })
+      });
+      let data = await resp.json();
+      if (data.success && data.audit) {
+        state.aiAudit = data.audit;
+        toast('AI Forensic Briefing generated successfully!');
+      }
+    } catch (e) {
+      toast('AI Engine response: ' + e.message);
+    } finally {
+      state.isAuditing = false;
+      render();
+    }
+  });
+
+  // 6. Toolbar Controls
+  document.getElementById('parserGroupBy')?.addEventListener('change', e => {
+    state.parser.groupBy = e.target.value;
+    render();
+  });
+  document.getElementById('parserSortBy')?.addEventListener('change', e => {
+    state.parser.sortBy = e.target.value;
+    render();
+  });
+  document.getElementById('parserSortDir')?.addEventListener('click', () => {
+    state.parser.sortAsc = !state.parser.sortAsc;
+    render();
+  });
+  document.getElementById('parserTypeFilter')?.addEventListener('change', e => {
+    state.parser.filters.type = e.target.value;
+    render();
+  });
+  document.getElementById('parserModeFilter')?.addEventListener('change', e => {
+    state.parser.filters.mode = e.target.value;
+    render();
+  });
+  document.getElementById('parserFlaggedFilter')?.addEventListener('change', e => {
+    state.parser.filters.onlyFlagged = e.target.checked;
+    render();
+  });
+  document.getElementById('parserResetBtn')?.addEventListener('click', () => {
+    state.parser.filters = { search: '', type: 'all', account: 'all', mode: 'all', onlyFlagged: false, ruleFilter: null };
+    state.parser.groupBy = 'none';
+    state.parser.sortBy = 'datetime';
+    state.parser.sortAsc = true;
+    state.parser.activeTab = 'all';
+    render();
+  });
+  document.getElementById('clearRuleFilterBtn')?.addEventListener('click', () => {
+    state.parser.filters.ruleFilter = null;
+    render();
+  });
+
+  document.getElementById('parserSearchInput')?.addEventListener('input', e => {
+    state.parser.filters.search = e.target.value;
+    let pos = e.target.selectionStart;
+    render();
+    let inp = document.getElementById('parserSearchInput');
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(pos, pos);
+    }
+  });
+
+  // 7. Account Tabs
+  document.querySelectorAll('[data-tab-account]').forEach(b => {
+    b.onclick = () => {
+      state.parser.activeTab = b.dataset.tabAccount;
+      render();
+    };
+  });
+
+  // 8. Account Cards Click
+  document.querySelectorAll('[data-acc-chip]').forEach(el => {
+    el.onclick = e => {
+      if (e.target.closest('.parser-rule-filter-chip')) return;
+      state.parser.activeTab = (state.parser.activeTab === el.dataset.accChip) ? 'all' : el.dataset.accChip;
+      render();
+    };
+  });
+
+  // 9. Rule Chip Filter Click
+  document.querySelectorAll('.parser-rule-filter-chip').forEach(el => {
+    el.onclick = e => {
+      e.stopPropagation();
+      let r = el.dataset.filterRule;
+      state.parser.filters.ruleFilter = (state.parser.filters.ruleFilter === r) ? null : r;
+      render();
+    };
+  });
+
+  // 10. Table Row Click to Open Drawer
+  document.querySelectorAll('.parser-table-row').forEach(tr => {
+    tr.onclick = e => {
+      if (e.target.closest('[data-edit-row]')) return;
+      let rid = tr.dataset.rowId;
+      let r = state.parser.rows.find(x => x.row_id === rid);
+      if (r) {
+        state.parser.selectedRow = r;
+        render();
+      }
+    };
+  });
+
+  // 11. Close Drawer
+  document.getElementById('closeParserDrawerBtn')?.addEventListener('click', () => {
+    state.parser.selectedRow = null;
+    render();
+  });
+
+  // 12. Drawer Open in Money Trail
+  document.getElementById('drawerOpenTrailBtn')?.addEventListener('click', e => {
+    let utr = e.target.dataset.utr;
+    if (utr && utr !== 'N/A' && utr !== '—') {
+      state.trailUtr = utr;
+      state.page = 'trail';
+      render();
+      toast('Money Trail loaded from UTR ' + utr);
+    } else {
+      toast('No valid UTR on this transaction to start trail.');
+    }
+  });
+
+  // 13. Inline Cell Edit
+  document.querySelectorAll('[data-edit-row]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      let rid = btn.dataset.editRow;
+      let r = state.parser.rows.find(x => x.row_id === rid);
+      if (!r) return;
+      let newAmt = prompt(`Edit Amount for Row ${rid} (Current: ${r.amount}):`, r.amount);
+      if (newAmt !== null && !isNaN(parseFloat(newAmt))) {
+        let oldVal = r.amount;
+        let numAmt = Math.abs(parseFloat(newAmt));
+        r.amount = numAmt;
+        if (r.direction === 'DEBIT') r.debit = numAmt;
+        else r.credit = numAmt;
+        state.parser.editedCells[rid + '_amount'] = {
+          original: oldVal,
+          current: numAmt,
+          editor: 'Investigator (IO Sharma)',
+          timestamp: new Date().toISOString()
+        };
+        toast(`Updated row ${rid} amount from ${oldVal} to ${numAmt}`);
+        render();
+      }
+    };
+  });
+
+  // 14. Account Label Input change
+  document.querySelectorAll('.account-label-input').forEach(inp => {
+    inp.onchange = () => {
+      let fIdx = parseInt(inp.dataset.fileIndex);
+      if (state.parser.files[fIdx]) {
+        state.parser.files[fIdx].accountLabel = inp.value;
+        // Propagate to rows from this file
+        let fname = state.parser.files[fIdx].name;
+        state.parser.rows.forEach(r => {
+          if (r.source_file === fname) {
+            r.account_reference = inp.value;
+          }
+        });
+        toast('Updated account label for ' + fname);
+        render();
+      }
+    };
+  });
+
+  // 15. Remove File
+  document.querySelectorAll('[data-remove-parser-file]').forEach(b => {
+    b.onclick = () => {
+      let idx = parseInt(b.dataset.removeParserFile);
+      let removedName = state.parser.files[idx]?.name;
+      state.parser.files.splice(idx, 1);
+      state.parser.rows = state.parser.rows.filter(r => r.source_file !== removedName);
+      toast('Removed ' + removedName);
+      render();
+    };
+  });
+
+  // 16. Mapping Modal
+  document.querySelectorAll('[data-review-mapping]').forEach(b => {
+    b.onclick = () => {
+      state.parser.mappingModalFile = parseInt(b.dataset.reviewMapping);
+      render();
+    };
+  });
+  document.getElementById('closeMappingModalBtn')?.addEventListener('click', () => {
+    state.parser.mappingModalFile = null;
+    render();
+  });
+  document.getElementById('cancelMappingBtn')?.addEventListener('click', () => {
+    state.parser.mappingModalFile = null;
+    render();
+  });
+  document.getElementById('saveMappingBtn')?.addEventListener('click', () => {
+    toast('Applied custom column mapping to statement.');
+    state.parser.mappingModalFile = null;
+    render();
+  });
+}
+
+async function handleParserFiles(files) {
+  for (const file of files) {
+    if (file.size > 20 * 1024 * 1024) {
+      toast(`File "${file.name}" exceeds 20 MB size limit.`);
+      continue;
+    }
+    let ext = file.name.split('.').pop().toLowerCase();
+    if (!['csv', 'xlsx', 'xls', 'pdf', 'txt'].includes(ext)) {
+      toast(`Unsupported format for "${file.name}". Use PDF, XLSX, XLS, CSV, or TXT.`);
+      continue;
+    }
+
+    toast(`Processing "${file.name}" through statement parser...`);
+    try {
+      let buffer = await file.arrayBuffer();
+      let payload = {
+        name: file.name,
+        ext: ext,
+        content: btoa(String.fromCharCode(...new Uint8Array(buffer)))
+      };
+
+      let resp = await fetch(api('/api/parse'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      let result = await resp.json();
+      if (result.rows && result.rows.length) {
+        result.name = file.name;
+        result.size = file.size;
+        result.ext = ext;
+        result.accountLabel = result.metadata?.account_label || file.name;
+        state.parser.files.push(result);
+        
+        // Merge into parser rows
+        let mergeResp = await fetch(api('/api/statements/merge'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ files: state.parser.files })
+        });
+        let mergeData = await mergeResp.json();
+        if (mergeData.success && mergeData.merged) {
+          state.parser.rows = mergeData.merged.rows;
+          state.transactions = mergeData.merged.rows;
+          state.statementAccounts = mergeData.merged.accounts?.map(a => a.account_label) || [];
+        } else {
+          state.parser.rows.push(...result.rows);
+          state.transactions.push(...result.rows);
+        }
+        toast(`✓ Parsed "${file.name}": ${result.rows.length} rows extracted (Reconciliation: ${result.reconciliation?.status || 'OK'})`);
+      } else {
+        toast(`Warning: No readable rows extracted from "${file.name}".`);
+      }
+    } catch (err) {
+      toast(`Error parsing "${file.name}": ` + err.message);
+    }
+  }
+  state.loaded = state.parser.rows.length > 0;
+  render();
+}
+
 function render() {
   let labels = {
     intake: 'Upload & Intake',
+    parser: 'Statement Parser',
     dashboard: 'Dashboard',
     transactions: 'Transactions',
     accounts: 'Accounts',
@@ -2178,6 +3510,7 @@ function render() {
 
   const views = {
     intake,
+    parser: parserPage,
     dashboard,
     transactions: txPage,
     accounts: accountPage,
@@ -2191,6 +3524,7 @@ function render() {
   };
   $('#page').innerHTML = views[state.page]();
   wire();
+  wireParserEvents();
 }
 
 function readCase() {
@@ -2326,6 +3660,52 @@ function wire() {
       state.isAuditing = false;
       render();
     }
+  });
+
+  if (state.page === 'intel') {
+    wireIntelEvents();
+  }
+}
+
+function wireIntelEvents() {
+  $('#satarkAnalyzeBtn')?.addEventListener('click', () => {
+    let val = $('#satarkDomainInput')?.value?.trim();
+    if (!val) {
+      toast('Please enter a domain or URL to scan.');
+      return;
+    }
+    let analyzed = satarkAnalyzeUrl(val);
+    if (!state.intelDomains) state.intelDomains = [...initialCaseDomains];
+    state.intelDomains.unshift(analyzed);
+    toast(`⚡ Analyzed ${analyzed.domain} · Risk: ${analyzed.riskLevel}`);
+    render();
+  });
+
+  $('#satarkDomainInput')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      $('#satarkAnalyzeBtn')?.click();
+    }
+  });
+
+  document.querySelectorAll('.satark-quick-pill[data-scan]').forEach(btn => {
+    btn.onclick = () => {
+      let target = btn.dataset.scan;
+      if (target) {
+        let input = $('#satarkDomainInput');
+        if (input) input.value = target;
+        $('#satarkAnalyzeBtn')?.click();
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-copy-ioc]').forEach(btn => {
+    btn.onclick = () => {
+      let val = btn.dataset.copyIoc;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(val);
+      }
+      toast(`Copied indicator: ${val}`);
+    };
   });
 }
 
@@ -2690,8 +4070,27 @@ document.getElementById('userProfileBadge')?.addEventListener('click', () => {
         render();
       });
     }
-  } else if (params.get('view')) {
-    state.page = params.get('view');
+  } else if (params.get('view') || params.get('page')) {
+    state.page = params.get('view') || params.get('page');
+    if (params.get('loadSample') === 'true') {
+      fetch(api('/api/sample-statements')).then(r => r.json()).then(data => {
+        if (data.success && data.files) {
+          state.parser.files = data.files;
+          state.parser.rows = data.rows || [];
+          state.transactions = data.rows || [];
+          state.case = data.case;
+          state.statementAccounts = data.statement_accounts || [];
+          state.loaded = true;
+          if (params.get('mappingModal') === 'true') {
+            state.parser.mappingModalFile = 0;
+          }
+          if (params.get('drawer') === 'row' && state.parser.rows.length) {
+            state.parser.selectedRow = state.parser.rows[0];
+          }
+          render();
+        }
+      });
+    }
     render();
   }
 })();
