@@ -11,6 +11,12 @@ from backend.mule_detector import MuleDetector
 from backend.trail_tracer import MoneyTrailTracer, norm_account
 from backend.llm_parser import generate_ai_mule_audit, parse_statement_with_llm, generate_ai_trail_narrative
 from backend.statement_parser import parse_statement_bytes, merge_and_link_statements
+from backend.cross_case import (
+    get_cases_payload,
+    get_case_detail_payload,
+    get_cross_case_links_payload,
+    get_syndicates_payload
+)
 import urllib.parse
 
 ROOT = Path(__file__).resolve().parent
@@ -240,6 +246,27 @@ class Handler(SimpleHTTPRequestHandler):
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
 
+        # === WORKER 1: CROSS-CASE ROUTES ===
+        if path == '/api/cases':
+            self._send_json(get_cases_payload())
+            return
+
+        m_case = re.match(r"^/api/cases/([\w\-]+)$", path)
+        if m_case:
+            case_id = m_case.group(1)
+            self._send_json(get_case_detail_payload(case_id))
+            return
+
+        if path == '/api/cross-case/links':
+            filter_case_id = query.get("case_id", [None])[0]
+            self._send_json(get_cross_case_links_payload(case_id=filter_case_id))
+            return
+
+        if path == '/api/cross-case/syndicates':
+            self._send_json(get_syndicates_payload())
+            return
+        # === END WORKER 1 ROUTES ===
+
         # 1. Sample Statements loader endpoint (Sunrise Traders + Kiran Enterprises)
         if path == '/api/sample-statements':
             try:
@@ -324,6 +351,12 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self._send_json({"success": False, "error": str(e)}, 500)
             return
+
+        # === WORKER 2: LEGAL REQUEST ROUTES ===
+        if path.startswith('/api/legal/'):
+            from backend.legal_requests import handle_legal_routes
+            if handle_legal_routes(self, path, 'GET', None, query):
+                return
 
         # Default static file handler
         if path in ('/', '/index.html'):
@@ -441,6 +474,12 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self._send_json({'success': False, 'error': str(e)}, 500)
             return
+
+        # === WORKER 2: LEGAL REQUEST ROUTES ===
+        if self.path.startswith('/api/legal/'):
+            from backend.legal_requests import handle_legal_routes
+            if handle_legal_routes(self, self.path, 'POST', raw_body, {}):
+                return
 
         self.send_error(404)
 
