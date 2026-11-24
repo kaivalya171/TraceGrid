@@ -367,7 +367,20 @@ function dashboard() {
 
   let reportedAmount = getCaseAmount();
 
-  return `${head('CASE OVERVIEW', 'Investigation dashboard', esc(state.case.title || state.case.caseId), '<button class="btn btn-secondary" data-goto="parser">📄 Statement Parser</button> <button class="btn btn-secondary" data-goto="intake">＋ Add more statements</button>')}
+  return `${head('CASE OVERVIEW', 'Investigation dashboard', esc(state.case.title || state.case.caseId), '<button class="btn btn-secondary" data-goto="parser">📄 Statement Parser</button> <button class="btn btn-secondary" data-goto="blockchain" style="background:#047857;color:#fff;border-color:#065f46">⛓️ Blockchain & ICJS</button> <button class="btn btn-secondary" data-goto="intake">＋ Add more statements</button>')}
+  
+  <div class="card blockchain-hub-kpi-card" data-goto="blockchain" style="cursor:pointer;background:#ffffff;border:1px solid #dce3e9;border-left:5px solid #047857;border-radius:8px;padding:16px 20px;margin-bottom:16px;box-shadow:0 2px 8px rgba(0,0,0,0.03);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+    <div style="flex:1;min-width:280px">
+      <div style="display:inline-flex;align-items:center;gap:6px;font:9px var(--mono);font-weight:800;letter-spacing:1px;color:#047857;background:#ecfdf5;padding:3px 8px;border-radius:4px;border:1px solid #a7f3d0">
+        <span>⛓️</span> HYPERLEDGER FABRIC v3.x · PBFT 100% QUORUM · 5/5 NODES ONLINE
+      </div>
+      <h3 style="margin:6px 0 2px;font-size:15px;color:#0f172a;font-weight:700">Consortium Blockchain Ledger & ICJS 5-Pillar Grid</h3>
+      <p style="margin:0;color:#64748b;font-size:11.5px">Immutable evidentiary registrations, custody handovers, digital signatures, and 5-Pillar inter-agency sync.</p>
+    </div>
+    <button class="btn btn-primary" data-goto="blockchain" style="background:#047857;border-color:#065f46;font-size:11px;padding:8px 16px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;border-radius:6px">
+      <span>⛓️ Open Blockchain Grid</span> ↗
+    </button>
+  </div>
   
   <div class="card statement-parser-kpi-card" data-goto="parser" style="cursor:pointer;background:#ffffff;border:1px solid #dce3e9;border-left:5px solid #10b981;border-radius:8px;padding:20px 24px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,0.03);transition:all .15s ease">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">

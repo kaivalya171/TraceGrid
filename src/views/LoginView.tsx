@@ -187,6 +187,23 @@ export const LoginView: React.FC = () => {
                     ? 'राजस्थान सरकार के सभी विभागों, पुलिस, फॉरेंसिक व R4C ग्रिड के लिए एकल लॉगिन प्रमाणीकरण।'
                     : 'Universal authentication gateway across Rajasthan Police, Cyber Command, Forensic Labs, and R4C Grid.'}
                 </p>
+                <div className="pt-3 flex flex-wrap gap-2">
+                  <a
+                    href="/tracegrid.html?view=blockchain"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md transition"
+                  >
+                    <span>⛓️</span>
+                    <span>Blockchain & ICJS Grid</span>
+                    <span className="text-[9px] bg-emerald-900 text-white px-1.5 py-0.5 rounded font-mono font-bold">FABRIC v3</span>
+                  </a>
+                  <a
+                    href="/tracegrid.html"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-md transition"
+                  >
+                    <span>🚀</span>
+                    <span>Open TraceGrid</span>
+                  </a>
+                </div>
               </div>
 
               {/* Stat Counters Carousel Boxes */}
@@ -241,6 +258,20 @@ export const LoginView: React.FC = () => {
             
             <div className="space-y-4">
               
+              {/* Direct Evaluation Quick Bar */}
+              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-emerald-950 flex items-center gap-1.5">
+                  <span>⛓️</span>
+                  <span>Blockchain & ICJS Grid Ready</span>
+                </span>
+                <a
+                  href="/tracegrid.html?view=blockchain"
+                  className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-[11px] transition shrink-0"
+                >
+                  Direct Open →
+                </a>
+              </div>
+
               {/* Tabs: [ Login ] | [ Registration ] */}
               <div className="flex items-center border-b-2 border-slate-200">
                 <button
