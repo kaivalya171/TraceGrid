@@ -382,12 +382,30 @@ class Handler(SimpleHTTPRequestHandler):
             })
             return
 
-        # Default static file handler
-        if path in ('/', '/index.html'):
-            self.send_response(302)
-            self.send_header('Location', 'http://localhost:5174/')
+        # Default static file handler - Always serve RajSSO Login Page first
+        if path in ('/', '/index.html', '/sso'):
+            idx_file = ROOT / "dist" / "index.html"
+            if not idx_file.exists():
+                idx_file = ROOT / "index.html"
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
             self.end_headers()
+            with open(idx_file, 'rb') as f:
+                self.wfile.write(f.read())
             return
+
+        if path.startswith('/assets/'):
+            asset_file = ROOT / "dist" / path.lstrip('/')
+            if asset_file.exists():
+                mime = 'text/css' if path.endswith('.css') else 'application/javascript' if path.endswith('.js') else 'application/octet-stream'
+                self.send_response(200)
+                self.send_header('Content-Type', mime)
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                with open(asset_file, 'rb') as f:
+                    self.wfile.write(f.read())
+                return
 
         return super().do_GET()
 

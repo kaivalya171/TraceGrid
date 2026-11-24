@@ -51,7 +51,7 @@
     </nav>
   </aside>
   <main class="main">
-    <header class="topbar"><div class="crumb"><span>Cases</span><b>/</b><strong id="crumbTitle">Upload & Intake</strong></div><div class="top-actions"><label class="global-search"><span>⌕</span><input id="globalSearch" placeholder="Search case, UTR, account…"><kbd>⌘ K</kbd></label><button class="icon-btn" title="Notifications">♧<i></i></button><div class="top-avatar">IN</div></div></header>
+    <header class="topbar"><div class="crumb"><span>Cases</span><b>/</b><strong id="crumbTitle">Upload & Intake</strong></div><div class="top-actions"><button id="ssoPortalReturnBtn" class="btn" style="background:#00344d;color:#f8fafc;border:1px solid #005b87;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;cursor:pointer;border-radius:6px" onclick="localStorage.removeItem('r4c_auth_state');window.location.href='/index.html';" title="Return to Government of Rajasthan SSO Login Portal"><span>🏛️</span> RajSSO Login Portal</button><label class="global-search"><span>⌕</span><input id="globalSearch" placeholder="Search case, UTR, account…"><kbd>⌘ K</kbd></label><button class="icon-btn" title="Notifications">♧<i></i></button><div class="top-avatar">IN</div></div></header>
     <div class="content"><div class="synthetic-banner"><span class="banner-icon">◆</span><div><strong>SYNTHETIC DEMO DATA</strong><span>All records are fictional and for demonstration only. No live bank or external systems are connected.</span></div><button aria-label="Dismiss" id="dismissBanner">×</button></div>
     <section id="page"></section>
     <footer><span>TRACEGRID <b>·</b> SYNTHETIC INVESTIGATION WORKSPACE</span><span>Build 0.1.0 <b>·</b> Local demo</span></footer></div>
