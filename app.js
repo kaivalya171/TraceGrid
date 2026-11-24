@@ -9,7 +9,13 @@ if (typeof window !== 'undefined' && window.location) {
   }
 }
 
-const api = path => (window.location.port === '4173' ? path : 'http://localhost:4173' + path);
+const api = path => {
+  if (window.BACKEND_API_URL) return window.BACKEND_API_URL + path;
+  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+    return window.location.port === '4173' ? path : 'http://localhost:4173' + path;
+  }
+  return path;
+};
 
 // TraceGrid intake is the single source of case evidence for every workspace page.
 const $ = s => document.querySelector(s),
